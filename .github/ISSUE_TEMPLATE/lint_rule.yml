@@ -1,0 +1,32 @@
+name: Lint rule proposal
+description: Suggest a new check for `blade lint`
+labels: [lint-rule]
+body:
+  - type: input
+    id: name
+    attributes:
+      label: Rule name
+      placeholder: no-unescaped-output
+    validations:
+      required: true
+  - type: textarea
+    id: bad
+    attributes:
+      label: Code the rule should flag
+      render: blade
+    validations:
+      required: true
+  - type: textarea
+    id: good
+    attributes:
+      label: The fixed version
+      render: blade
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it matters
+      description: A bug, a security risk, a deprecation, a common mistake?
+    validations:
+      required: true
