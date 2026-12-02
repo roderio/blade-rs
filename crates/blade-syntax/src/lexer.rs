@@ -79,8 +79,32 @@ impl<'a> Lexer<'a> {
             self.emit(SyntaxKind::ESCAPED, name_start + name_len);
             return;
         }
-        self.emit(SyntaxKind::DIRECTIVE_NAME, name_start + name_len);
-        self.directive_args();
+        let name = &rest[1..1 + name_len];
+        self.emit(SyntaxKind::DIRECTIVE_NAME, 1 + name_len);
+        // Blade extracts these raw blocks with case-sensitive regexes before compiling
+        // anything else, so their bodies are never treated as Blade.
+        if name == "verbatim" {
+            self.raw_body("@endverbatim", SyntaxKind::TEXT);
+        } else if name == "php" && !self.rest().trim_start_matches([' ', '\t']).starts_with('(') {
+            // `@php(...)` is the inline form. Blade's own regex would wrongly pair it
+            // with a later `@endphp`; we treat it as a plain directive instead.
+            self.raw_body("@endphp", SyntaxKind::PHP);
+        } else {
+            self.directive_args();
+        }
+    }
+
+    /// Everything up to the first `closer` as one `kind` token, then the closer as a
+    /// `DIRECTIVE_NAME`. Without a closer the body runs to the end of input.
+    fn raw_body(&mut self, closer: &str, kind: SyntaxKind) {
+        let found = self.rest().find(closer);
+        let body_len = found.unwrap_or(self.rest().len());
+        if body_len > 0 {
+            self.emit(kind, body_len);
+        }
+        if found.is_some() {
+            self.emit(SyntaxKind::DIRECTIVE_NAME, closer.len());
+        }
     }
 
     /// Optional `[ \t]*(...)` after a directive name. Without a balanced `(...)`,
@@ -388,5 +412,60 @@ mod tests {
     #[test]
     fn lex_lone_at_is_text() {
         assert_eq!(toks("@ x @"), [(TEXT, "@ x @")]);
+    }
+
+    #[test]
+    fn lex_verbatim_body_is_raw() {
+        assert_eq!(
+            toks("@verbatim {{ $x }} @if @endverbatim"),
+            [
+                (DIRECTIVE_NAME, "@verbatim"),
+                (TEXT, " {{ $x }} @if "),
+                (DIRECTIVE_NAME, "@endverbatim")
+            ]
+        );
+    }
+
+    #[test]
+    fn lex_php_block_body_is_raw() {
+        assert_eq!(
+            toks("@php $a = '{{'; @endphp"),
+            [
+                (DIRECTIVE_NAME, "@php"),
+                (PHP, " $a = '{{'; "),
+                (DIRECTIVE_NAME, "@endphp")
+            ]
+        );
+    }
+
+    #[test]
+    fn lex_inline_php_has_args() {
+        assert_eq!(
+            toks("@php($a = 1)"),
+            [(DIRECTIVE_NAME, "@php"), (DIRECTIVE_ARGS, "($a = 1)")]
+        );
+    }
+
+    #[test]
+    fn lex_unclosed_verbatim_runs_to_end() {
+        assert_eq!(
+            toks("@verbatim {{ x"),
+            [(DIRECTIVE_NAME, "@verbatim"), (TEXT, " {{ x")]
+        );
+    }
+
+    // Blade finds these two blocks with case-sensitive regexes.
+    #[test]
+    fn lex_uppercase_verbatim_is_an_ordinary_directive() {
+        assert_eq!(
+            toks("@VERBATIM {{ x }}"),
+            [
+                (DIRECTIVE_NAME, "@VERBATIM"),
+                (TEXT, " "),
+                (ECHO_OPEN, "{{"),
+                (PHP, " x "),
+                (ECHO_CLOSE, "}}")
+            ]
+        );
     }
 }
