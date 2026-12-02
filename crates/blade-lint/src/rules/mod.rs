@@ -6,6 +6,7 @@
 mod echo;
 mod forms;
 mod props;
+mod structure;
 mod syntax;
 
 use blade_syntax::{Parse, SyntaxKind, SyntaxNode, TextRange, TextSize};
@@ -150,6 +151,22 @@ pub(crate) static RULES: &[Rule] = &[
             summary: "A POST form in a file with no CSRF token",
         },
         check: forms::csrf,
+    },
+    Rule {
+        info: RuleInfo {
+            id: "forelse",
+            default: Severity::Warning,
+            summary: "@if, @foreach and @else that @forelse does in one block",
+        },
+        check: structure::forelse,
+    },
+    Rule {
+        info: RuleInfo {
+            id: "content-outside-section",
+            default: Severity::Warning,
+            summary: "Output outside @section in a view that @extends a layout",
+        },
+        check: structure::content_outside_section,
     },
     Rule {
         info: RuleInfo {

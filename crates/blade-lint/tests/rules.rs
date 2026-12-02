@@ -85,3 +85,32 @@ fn form_rules_ignore_dynamic_and_get() {
         assert!(ids(t).is_empty(), "{t}: {:?}", ids(t));
     }
 }
+
+#[test]
+fn forelse() {
+    let t =
+        "@if(count($users))\n  @foreach($users as $u) {{ $u }} @endforeach\n@else\n  none\n@endif";
+    assert_eq!(ids(t), ["forelse"]);
+    let t = "@if($users->isNotEmpty()) @foreach($users as $u) x @endforeach @else none @endif";
+    assert_eq!(ids(t), ["forelse"]);
+    for t in [
+        "@if($users) @foreach($users as $u) x @endforeach @endif",
+        "@if($users) <p> @foreach($users as $u) x @endforeach @else none @endif",
+        "@if($a) @foreach($b as $x) y @endforeach @else none @endif",
+    ] {
+        assert!(ids(t).is_empty(), "{t}: {:?}", ids(t));
+    }
+}
+
+#[test]
+fn content_outside_section() {
+    let t = "@extends('app')\n<p>hi</p>\n@section('a') x @endsection\n<b>";
+    assert_eq!(ids(t), ["content-outside-section"]);
+    assert_eq!(lines(t), [2]);
+    for t in [
+        "@extends('app')\n\n{{-- c --}}\n@section('a') <p>x</p> @endsection\n@push('js') <script></script> @endpush\n@php $a = 1; @endphp\n",
+        "<p>no layout</p>",
+    ] {
+        assert!(ids(t).is_empty(), "{t}: {:?}", ids(t));
+    }
+}
