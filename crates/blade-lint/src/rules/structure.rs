@@ -23,7 +23,7 @@ pub(crate) fn forelse(ctx: &Ctx, out: &mut Vec<Finding>) {
         let Some(expr) = only_foreach(&first_body).as_ref().and_then(iterated) else {
             continue;
         };
-        if args(&directives[0]).is_some_and(|a| a.contains(&expr)) {
+        if args(&directives[0]).is_some_and(|a| checks_not_empty(&a, &expr)) {
             out.push(Finding {
                 message:
                     "use @forelse ... @empty ... @endforelse instead of @if, @foreach and @else"
@@ -48,6 +48,37 @@ fn only_foreach(body: &SyntaxNode) -> Option<SyntaxNode> {
     }
     let opener = block.children().find(|c| c.kind() == DIRECTIVE)?;
     (directive_name(&opener)? == "@foreach").then_some(opener)
+}
+
+/// Conditions that mean "`{}` has items", compared with all whitespace removed. Only
+/// these make `@forelse` a drop-in replacement: `@if(is_array($x))` is a type check.
+const NOT_EMPTY: &[&str] = &[
+    "{}",
+    "count({})",
+    "count({})>0",
+    "count({})>=1",
+    "count({})!=0",
+    "count({})!==0",
+    "sizeof({})",
+    "sizeof({})>0",
+    "{}->count()",
+    "{}->count()>0",
+    "{}->isNotEmpty()",
+    "!{}->isEmpty()",
+    "!empty({})",
+    "filled({})",
+];
+
+/// Whether the `@if` args `(...)` check that `expr` is not empty.
+fn checks_not_empty(if_args: &str, expr: &str) -> bool {
+    let squash = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    let Some(condition) = if_args.strip_prefix('(').and_then(|a| a.strip_suffix(')')) else {
+        return false;
+    };
+    let (condition, expr) = (squash(condition), squash(expr));
+    NOT_EMPTY
+        .iter()
+        .any(|shape| shape.replace("{}", &expr) == condition)
 }
 
 /// `$users` from `@foreach($users as $u)`.

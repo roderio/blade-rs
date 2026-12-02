@@ -1,9 +1,9 @@
 //! `form-method` and `form-csrf`.
 
-use blade_syntax::SyntaxKind::TAG;
+use blade_syntax::SyntaxKind::{DIRECTIVE, ECHO, RAW_ECHO, TAG};
 use blade_syntax::SyntaxNode;
 
-use super::{Ctx, Finding, attribute_value, tag_name};
+use super::{Ctx, Finding, attribute_value, directive_name, tag_name};
 
 /// HTML forms only send GET and POST. Any other `method` falls back to GET, so the
 /// request silently hits the wrong route. Laravel's fix is POST plus `@method`.
@@ -23,13 +23,16 @@ pub(crate) fn method(ctx: &Ctx, out: &mut Vec<Finding>) {
 
 /// Laravel's `VerifyCsrfToken` middleware rejects POSTs without a `_token` field
 /// (status 419). The check is file-wide: any `@csrf`, `csrf_field`, `csrf_token` or
-/// `_token` in the file counts, since the token may come from a partial or a slot.
+/// `_token` in the file counts, and files that include other markup are skipped.
 pub(crate) fn csrf(ctx: &Ctx, out: &mut Vec<Finding>) {
     let text = ctx.text.to_ascii_lowercase();
     if ["@csrf", "csrf_field", "csrf_token", "_token"]
         .iter()
         .any(|token| text.contains(token))
     {
+        return;
+    }
+    if content_from_elsewhere(ctx) {
         return;
     }
     for (attribute, method) in form_methods(ctx) {
@@ -40,6 +43,25 @@ pub(crate) fn csrf(ctx: &Ctx, out: &mut Vec<Finding>) {
             });
         }
     }
+}
+
+/// Whether the file pulls in markup this rule can't see, which may hold the token: a
+/// partial (`@include`, `@each`, `@component`, `@livewire`), a component tag
+/// (`<x-fields>`, `<livewire:fields>`) or a `$slot`.
+fn content_from_elsewhere(ctx: &Ctx) -> bool {
+    let partial = ctx.nodes(DIRECTIVE).any(|d| {
+        directive_name(&d).is_some_and(|n| {
+            n.starts_with("@include") || matches!(n.as_str(), "@each" | "@component" | "@livewire")
+        })
+    });
+    let component = ctx.nodes(TAG).any(|t| {
+        tag_name(&t).is_some_and(|n| n.to_ascii_lowercase().starts_with("x-") || n.contains(':'))
+    });
+    let slot = ctx
+        .nodes(ECHO)
+        .chain(ctx.nodes(RAW_ECHO))
+        .any(|e| e.text().to_string().contains("$slot"));
+    partial || component || slot
 }
 
 /// Every `<form>` start tag with a static `method`, as `(attribute, value)`.

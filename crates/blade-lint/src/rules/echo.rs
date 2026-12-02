@@ -19,9 +19,12 @@ pub(crate) fn empty(ctx: &Ctx, out: &mut Vec<Finding>) {
 }
 
 /// `{!! !!}` skips `htmlspecialchars`, so user input in it is an XSS hole. Empty ones
-/// are left to `empty-echo`.
+/// are left to `empty-echo`, and values that never carry user input are skipped.
 pub(crate) fn raw(ctx: &Ctx, out: &mut Vec<Finding>) {
-    for echo in ctx.nodes(RAW_ECHO).filter(has_content) {
+    for echo in ctx
+        .nodes(RAW_ECHO)
+        .filter(|e| has_content(e) && !always_safe(e))
+    {
         out.push(Finding {
             message: "{!! !!} prints unescaped HTML; use {{ }} unless the value is trusted".into(),
             range: echo.text_range(),
@@ -32,4 +35,28 @@ pub(crate) fn raw(ctx: &Ctx, out: &mut Vec<Finding>) {
 fn has_content(echo: &SyntaxNode) -> bool {
     echo.children_with_tokens()
         .any(|c| c.kind() == PHP && c.as_token().is_some_and(|t| !t.text().trim().is_empty()))
+}
+
+/// Raw echoes that can't carry user input: Laravel's form-field helpers, a `$slot`
+/// (already rendered HTML), and a plain string literal (no `$` interpolation).
+fn always_safe(echo: &SyntaxNode) -> bool {
+    let Some(php) = echo
+        .children_with_tokens()
+        .find(|c| c.kind() == PHP)
+        .and_then(|c| c.into_token())
+    else {
+        return false;
+    };
+    let value = php.text().trim();
+    if value == "csrf_field()" || value == "$slot" || value.starts_with("method_field(") {
+        return true;
+    }
+    let literal = |q: char| {
+        value.len() >= 2
+            && value.starts_with(q)
+            && value.ends_with(q)
+            && !value[1..value.len() - 1].contains(q)
+            && !value.contains('\\')
+    };
+    literal('\'') || (literal('"') && !value.contains('$'))
 }

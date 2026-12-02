@@ -51,3 +51,4 @@ jobs:
           key: corpus-${{ hashFiles('corpus/sources.toml') }}
       - run: cargo xtask corpus
       - run: cargo test -p blade-syntax --test corpus -- --nocapture
+      - run: cargo test -p blade-lint --test corpus -- --nocapture

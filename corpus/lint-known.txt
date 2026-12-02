@@ -1,0 +1,4 @@
+# Lint errors in the real-world corpus that are expected, one per line:
+#   <source>/<path inside corpus/files>: <rule>: <message>  # why it's expected
+# Parse errors (the syntax rule) are listed in known-errors.txt instead. The lint
+# corpus test fails on an error not listed here, or a listed one that no longer occurs.

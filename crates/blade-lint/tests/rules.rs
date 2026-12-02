@@ -114,3 +114,55 @@ fn content_outside_section() {
         assert!(ids(t).is_empty(), "{t}: {:?}", ids(t));
     }
 }
+
+// From BookStack: the token is in an included partial the rule can't see.
+#[test]
+fn form_csrf_trusts_content_from_elsewhere() {
+    for inner in [
+        "@include('books.parts.form')",
+        "<x-form-fields />",
+        "{{ $slot }}",
+    ] {
+        let t = format!("<form method=\"POST\">{inner}</form>");
+        assert!(ids(&t).is_empty(), "{t}: {:?}", ids(&t));
+    }
+}
+
+// From Filament: a type check isn't an emptiness check, so @forelse doesn't fit.
+#[test]
+fn forelse_needs_an_emptiness_check() {
+    for cond in [
+        "count($x) > 0",
+        "$x->isNotEmpty()",
+        "! $x->isEmpty()",
+        "!empty($x)",
+        "$x->count()",
+        "$x",
+    ] {
+        let t = format!("@if({cond}) @foreach($x as $a) y @endforeach @else none @endif");
+        assert_eq!(ids(&t), ["forelse"], "{t}");
+    }
+    let t = "@if (is_array($x)) @foreach ($x as $a) y @endforeach @else {{ $x }} @endif";
+    assert!(ids(t).is_empty(), "{t}: {:?}", ids(t));
+}
+
+// From the corpus: these values never carry user input.
+#[test]
+fn raw_echo_skips_values_that_are_always_safe() {
+    for t in [
+        "{!! csrf_field() !!}",
+        "{!! method_field('PUT') !!}",
+        r#"{!! '<div x-data="modal">' !!}"#,
+        r#"{!! "</template>" !!}"#,
+        "{!! $slot !!}",
+    ] {
+        assert!(ids(t).is_empty(), "{t}: {:?}", ids(t));
+    }
+    for t in [
+        r#"{!! "<b>$name</b>" !!}"#,
+        "{!! trans('a.b', ['x' => $x]) !!}",
+        "{!! $article->excerpt() !!}",
+    ] {
+        assert_eq!(ids(t), ["raw-echo"], "{t}");
+    }
+}
