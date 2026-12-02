@@ -55,6 +55,10 @@ New lint rules are a great first contribution. Look for issues labelled `good fi
 
 [docs/how-it-works/04-linter.md](docs/how-it-works/04-linter.md) explains how rules are run.
 
+## Working on the playground
+
+The browser playground lives in [playground/](playground/) and [crates/blade-wasm](crates/blade-wasm). Build it with `cargo xtask playground` (it tells you which `wasm-bindgen-cli` version to install), then serve `playground/` with any static server, for example `python -m http.server --directory playground`. [docs/how-it-works/05-distribution.md](docs/how-it-works/05-distribution.md) explains how it fits together.
+
 ## Pull requests
 
 - Every PR needs tests. Bug fixes need a test that fails without the fix.

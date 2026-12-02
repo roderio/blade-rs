@@ -1,8 +1,40 @@
 # blade-rs
 
-A fast, Node-free parser, linter and formatter for Laravel Blade templates, written in Rust.
+A fast, Node-free linter for Laravel Blade templates, and the lossless Blade parser behind it, written in Rust. A formatter is next.
 
-> **Status: early development.** `blade lint` works and is tested against 879 real-world templates. Prebuilt binaries (Composer, npm, Homebrew) and a browser playground are next, then `blade fmt`. Until then, build from source with `cargo install --path crates/blade-cli`.
+**[Try it in your browser](https://roderio.github.io/blade-rs/)**: paste a template and see what `blade lint` finds.
+
+> **Status: v0.1.0.** `blade lint` is tested against 879 real-world templates from Laravel, Filament, Livewire, Breeze, Jetstream, Pulse, BookStack and laravel.io. The install commands below work from the v0.1.0 release on.
+
+## Install
+
+```console
+# Composer, for a Laravel project
+composer require --dev roderio/blade-rs
+vendor/bin/blade lint resources/views
+
+# npm
+npm install --save-dev blade-rs
+npx blade lint resources/views
+
+# Homebrew
+brew install roderio/tap/blade-cli
+
+# Cargo
+cargo install blade-cli
+```
+
+Or download a prebuilt binary (Linux, macOS, Windows) from the [latest release](https://github.com/roderio/blade-rs/releases/latest), or use the installer scripts:
+
+```console
+# macOS, Linux
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/roderio/blade-rs/releases/latest/download/blade-cli-installer.sh | sh
+
+# Windows (PowerShell)
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/roderio/blade-rs/releases/latest/download/blade-cli-installer.ps1 | iex"
+```
+
+The Composer package is a small PHP launcher. On first run it downloads the binary for your platform from the matching GitHub release, checks its SHA-256, and caches it in `vendor/`.
 
 ## `blade lint`
 
@@ -20,7 +52,7 @@ It finds problems Blade only reveals when a page breaks: unclosed `@if`/`@foreac
 
 - Lints every `*.blade.php` under the given paths (default: `.`), skipping `.gitignore`d and hidden directories.
 - `--format human` (default), `json`, or `github` (annotations on pull requests in GitHub Actions).
-- Exits with `1` if there are errors, `0` if there are only warnings.
+- Exits with `0` if there are no errors (warnings are fine), `1` if there are errors, and `2` if it couldn't run (a bad `blade.toml`, a missing path, an unreadable file).
 - Configure rules in `blade.toml`:
 
   ```toml
@@ -30,11 +62,24 @@ It finds problems Blade only reveals when a page breaks: unclosed `@if`/`@foreac
 
 - Silence one line with `{{-- blade-lint-ignore-next-line raw-echo --}}` above it.
 
+## GitHub Action
+
+```yaml
+- uses: actions/checkout@v4
+- uses: roderio/blade-rs@v0.1.0
+  with:
+    args: lint --format github resources/views
+```
+
+Problems show up as annotations on the pull request. Inputs: `version` (default `latest`), `args` (default `lint --format github`) and `working-directory`.
+
+## `blade-syntax`
+
+The parser is a separate crate for other tools to build on. It produces a lossless [rowan](https://crates.io/crates/rowan) tree (the same tree library as rust-analyzer) that reproduces the input byte for byte, never fails on broken input, and understands Blade's directives as well as the HTML tags, attributes and components around them. See [crates/blade-syntax](crates/blade-syntax) and [how it works](docs/how-it-works).
+
 ## Planned
 
 - `blade fmt`: format Blade templates with no Node or Prettier dependency
-- Prebuilt binaries via Composer, npm, Homebrew and a GitHub Action
-- `blade-syntax`: a reusable, lossless Blade parser crate that other tools can embed
 
 ## License
 
