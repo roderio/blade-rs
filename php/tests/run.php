@@ -76,6 +76,14 @@ test('maps_targets', function () {
     }
 });
 
+// Alpine (php:*-alpine images) uses musl; a glibc binary can't run there.
+test('maps_musl_targets', function () {
+    check(BladeBinary::target('Linux', 'x86_64', true) === 'x86_64-unknown-linux-musl', 'x86_64 musl');
+    check(BladeBinary::target('Linux', 'aarch64', true) === null, 'aarch64 musl has no build');
+    check(BladeBinary::target('Darwin', 'arm64', true) === 'aarch64-apple-darwin', 'musl flag only matters on Linux');
+    check(BladeBinary::asset('x86_64-unknown-linux-musl') === 'blade-cli-x86_64-unknown-linux-musl.tar.gz', 'musl asset');
+});
+
 test('asset_and_url', function () {
     check(BladeBinary::asset('x86_64-pc-windows-msvc') === 'blade-cli-x86_64-pc-windows-msvc.zip', 'windows asset');
     check(BladeBinary::asset('aarch64-apple-darwin') === 'blade-cli-aarch64-apple-darwin.tar.gz', 'unix asset');

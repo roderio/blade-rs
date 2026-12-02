@@ -6,7 +6,7 @@ How `blade` gets from this repository onto people's machines, and how the playgr
 
 [`dist`](https://github.com/axodotdev/cargo-dist) (formerly cargo-dist) reads `dist-workspace.toml` and generates `.github/workflows/release.yml`. On a version tag that workflow:
 
-1. Builds `blade` for 5 targets: Linux and macOS on x86_64 and ARM, plus Windows x86_64. It uses the `dist` profile in `Cargo.toml` (release with thin LTO).
+1. Builds `blade` for 6 targets: Linux (glibc) and macOS on x86_64 and ARM, Linux musl on x86_64 (for Alpine), and Windows x86_64. It uses the `dist` profile in `Cargo.toml` (release with thin LTO).
 2. Packs each one as `blade-cli-<target>.tar.gz` (`.zip` on Windows) with the README, changelog and licenses, plus a `.sha256` file.
 3. Generates installers:
    - `blade-cli-installer.sh` and `.ps1`
@@ -23,11 +23,11 @@ The npm package isn't called `blade-cli` because that name was already taken on 
 PHP developers expect `composer require`, but Composer packages are PHP, not native binaries. Mago solves this with a Composer *plugin*, which users must allow in `composer.json` and then run a separate install command for. We avoid both.
 
 - **`composer.json` at the repo root** declares `bin/blade`. Packagist reads it from each tag.
-- **`.gitattributes`** marks everything else `export-ignore`, so the archive Composer downloads contains only `bin/`, `php/BladeBinary.php`, the README, changelog and licenses.
+- **Composer downloads the whole repository archive**, about 190 KB. It would be tempting to shrink it with `export-ignore` in `.gitattributes`, but GitHub builds both the archive it serves for a remote action (`uses: roderio/blade-rs@v0.1.0`) and the release's source archives with `git archive`. Ignoring `action.yml` or the Rust sources would break those, so `xtask/tests/release_config.rs` checks that nothing they need is export-ignored.
 - **`bin/blade`** loads Composer's autoloader (for `InstalledVersions`) and hands over to `BladeRs\BladeBinary::run`.
 - **`BladeBinary`:**
   1. Finds the installed package version. A branch install has no prebuilt binary, so it explains that and points to `BLADE_BINARY`.
-  2. Maps `PHP_OS_FAMILY` and the machine type to a release target.
+  2. Maps `PHP_OS_FAMILY` and the machine type to a release target. On Linux it checks for musl libc (`/lib/ld-musl-*`, as on Alpine-based PHP images) and picks the static `x86_64-unknown-linux-musl` build there, since the glibc build can't run.
   3. On first run, downloads the archive and its `.sha256`, verifies the checksum, unpacks it (`ZipArchive` or `PharData`, which is why Unix archives are `.tar.gz` rather than `.tar.xz`), and moves the binary into `vendor/roderio/blade-rs/.cache/<version>/`. Everything happens in a temp directory first, so a failed or corrupt download leaves nothing half-installed.
   4. Runs the binary with `proc_open` (no shell, so paths with spaces are fine) and returns its exit code unchanged. `composer` scripts and CI see 0/1/2 as from the real binary.
 
@@ -43,7 +43,7 @@ Its tests (`php php/tests/run.php`) use fake downloads for the failure cases and
 
 Inputs reach the scripts only through environment variables, never as `${{ inputs.* }}` inside a script, so an input can't inject shell code.
 
-`action-test.yml` runs the action on all 3 OSes after each successful Release: a clean template must pass and a broken one must fail. It follows the Release workflow rather than the `release` event, because events made with `GITHUB_TOKEN` (as `dist` uses) don't trigger other workflows.
+`action-test.yml` runs the action on all 3 OSes after each successful tag release: a clean template must pass and a broken one must fail. It follows the Release workflow rather than the `release` event, because events made with `GITHUB_TOKEN` (as `dist` uses) don't trigger other workflows. Release also runs, plan-only, on pull requests, so the test skips those runs.
 
 ## The playground
 

@@ -25,14 +25,20 @@ final class BladeBinary
     public const PACKAGE = 'roderio/blade-rs';
     public const RELEASES = 'https://github.com/roderio/blade-rs/releases/download';
 
-    /** The release target for an OS family (PHP_OS_FAMILY) and machine (php_uname('m')). */
-    public static function target(string $os, string $machine): ?string
+    /**
+     * The release target for an OS family (PHP_OS_FAMILY) and machine (php_uname('m')).
+     * $musl is for Linux with musl libc (Alpine), where glibc binaries can't run.
+     */
+    public static function target(string $os, string $machine, bool $musl = false): ?string
     {
         $arch = match (strtolower($machine)) {
             'x86_64', 'amd64' => 'x86_64',
             'aarch64', 'arm64' => 'aarch64',
             default => null,
         };
+        if ($os === 'Linux' && $musl) {
+            return $arch === 'x86_64' ? 'x86_64-unknown-linux-musl' : null;
+        }
         return match ([$os, $arch]) {
             ['Linux', 'x86_64'] => 'x86_64-unknown-linux-gnu',
             ['Linux', 'aarch64'] => 'aarch64-unknown-linux-gnu',
@@ -170,14 +176,21 @@ final class BladeBinary
                 . "or set BLADE_BINARY to the path of a blade binary."
             );
         }
-        $target = self::target(PHP_OS_FAMILY, php_uname('m'));
+        $musl = self::isMusl();
+        $target = self::target(PHP_OS_FAMILY, php_uname('m'), $musl);
         if ($target === null) {
             throw new RuntimeException(
-                'there is no prebuilt binary for ' . PHP_OS_FAMILY . ' ' . php_uname('m')
+                'there is no prebuilt binary for ' . PHP_OS_FAMILY . ' ' . php_uname('m') . ($musl ? ' (musl)' : '')
                 . '. Install one with `cargo install blade-cli` and set BLADE_BINARY to its path.'
             );
         }
         return self::install($version, $target, dirname(__DIR__) . DIRECTORY_SEPARATOR . '.cache', [self::class, 'download']);
+    }
+
+    /** Whether this is Linux with musl libc (Alpine): its dynamic loader is /lib/ld-musl-*. */
+    private static function isMusl(): bool
+    {
+        return PHP_OS_FAMILY === 'Linux' && (glob('/lib/ld-musl-*') ?: []) !== [];
     }
 
     private static function unpack(string $archive, string $into): void

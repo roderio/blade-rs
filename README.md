@@ -24,7 +24,7 @@ brew install roderio/tap/blade-cli
 cargo install blade-cli
 ```
 
-Or download a prebuilt binary (Linux, macOS, Windows) from the [latest release](https://github.com/roderio/blade-rs/releases/latest), or use the installer scripts:
+Or download a prebuilt binary (Linux including Alpine, macOS, Windows) from the [latest release](https://github.com/roderio/blade-rs/releases/latest), or use the installer scripts:
 
 ```console
 # macOS, Linux
