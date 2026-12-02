@@ -1,0 +1,41 @@
+name: Playground
+
+on:
+  push:
+    branches: [main]
+    paths: ["crates/**", "playground/**", "xtask/**", "Cargo.lock"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      # The wasm-bindgen CLI must match the crate version in Cargo.lock.
+      - id: wasm-bindgen
+        run: echo "version=$(cargo pkgid wasm-bindgen | sed 's/.*[@#]//')" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.wasm-bindgen.outputs.version }}
+      - run: cargo xtask playground
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: playground
+      - id: deployment
+        uses: actions/deploy-pages@v5

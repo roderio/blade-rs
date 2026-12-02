@@ -1,0 +1,58 @@
+name: blade lint
+description: Lint Laravel Blade templates with blade-rs, with problems shown as annotations on the pull request.
+author: roderio
+branding:
+  icon: check-circle
+  color: red
+
+inputs:
+  version:
+    description: The blade-rs version to install, like "0.1.0", or "latest".
+    default: latest
+  args:
+    description: Arguments for the blade command.
+    default: lint --format github
+  working-directory:
+    description: The directory to run blade in.
+    default: .
+
+runs:
+  using: composite
+  steps:
+    - name: Install blade (Linux, macOS)
+      if: runner.os != 'Windows'
+      shell: bash
+      env:
+        BLADE_VERSION: ${{ inputs.version }}
+      run: |
+        if [ "$BLADE_VERSION" = "latest" ]; then
+          url="https://github.com/roderio/blade-rs/releases/latest/download/blade-cli-installer.sh"
+        else
+          url="https://github.com/roderio/blade-rs/releases/download/v${BLADE_VERSION#v}/blade-cli-installer.sh"
+        fi
+        curl --proto '=https' --tlsv1.2 -LsSf "$url" | sh
+        echo "${CARGO_HOME:-$HOME/.cargo}/bin" >> "$GITHUB_PATH"
+
+    - name: Install blade (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        BLADE_VERSION: ${{ inputs.version }}
+      run: |
+        if ($env:BLADE_VERSION -eq 'latest') {
+          $url = "https://github.com/roderio/blade-rs/releases/latest/download/blade-cli-installer.ps1"
+        } else {
+          $version = $env:BLADE_VERSION.TrimStart('v')
+          $url = "https://github.com/roderio/blade-rs/releases/download/v$version/blade-cli-installer.ps1"
+        }
+        Invoke-RestMethod $url | Invoke-Expression
+        $bin = if ($env:CARGO_HOME) { Join-Path $env:CARGO_HOME 'bin' } else { Join-Path $HOME '.cargo\bin' }
+        Add-Content -Path $env:GITHUB_PATH -Value $bin
+
+    - name: Run blade
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        BLADE_ARGS: ${{ inputs.args }}
+      # Left unquoted on purpose so the arguments split into words.
+      run: blade $BLADE_ARGS
