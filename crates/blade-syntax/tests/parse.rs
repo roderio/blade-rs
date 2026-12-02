@@ -49,3 +49,9 @@ fn round_trips_non_ascii_crlf_and_bom() {
     let t = "\u{feff}héllo\r\n{{ $ü }}\r\n👋 @if(\"ü\")\r\n";
     assert_eq!(parse(t).syntax().to_string(), t);
 }
+
+#[test]
+fn triple_echo_is_an_echo() {
+    assert_eq!(tree("{{{ $x }}}"), r#"(ROOT (ECHO "{{{" " $x " "}}}"))"#);
+    assert!(errors("{{{ $x }}}").is_empty());
+}

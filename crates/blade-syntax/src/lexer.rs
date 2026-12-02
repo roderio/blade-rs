@@ -95,6 +95,11 @@ impl<'a> Lexer<'a> {
             }
             // No closing `--}}`: Blade falls through to its echo pattern.
         }
+        // Blade compiles `{{{ }}}` (an escaped echo) before `{{ }}`.
+        if let Some(len) = rest.strip_prefix('@').and_then(triple_echo_len) {
+            self.emit(SyntaxKind::ESCAPED, 1 + 3 + len + 3);
+            return true;
+        }
         if rest.starts_with("@{{") && self.escaped(3, "}}")
             || rest.starts_with("@{!!") && self.escaped(4, "!!}")
         {
@@ -105,6 +110,10 @@ impl<'a> Lexer<'a> {
         }
         if rest.starts_with("<?=") || starts_with_php_open(rest) {
             self.php_tag();
+        } else if let Some(len) = triple_echo_len(rest) {
+            self.emit(SyntaxKind::ECHO_OPEN, 3);
+            self.emit(SyntaxKind::PHP, len);
+            self.emit(SyntaxKind::ECHO_CLOSE, 3);
         } else if rest.starts_with("{!!") {
             self.echo(
                 SyntaxKind::RAW_ECHO_OPEN,
@@ -438,6 +447,14 @@ fn unknown_args_len(s: &str) -> Option<usize> {
         }
     }
     None
+}
+
+/// For `s` starting with `{{{`: the length of the content before the first `}}}`.
+/// Like Blade's `(.+?)`, the content is at least one character.
+fn triple_echo_len(s: &str) -> Option<usize> {
+    let after = s.strip_prefix("{{{")?;
+    let first = after.chars().next()?.len_utf8();
+    after[first..].find("}}}").map(|i| first + i)
 }
 
 /// Whether `bytes` starts with `<` or `</` followed by an ASCII letter.
@@ -871,6 +888,27 @@ mod tests {
                 (ECHO_CLOSE, "}}"),
                 (TAG_CLOSE, ">")
             ]
+        );
+    }
+
+    #[test]
+    fn lex_triple_echo() {
+        assert_eq!(
+            toks("{{{ $x }}}"),
+            [(ECHO_OPEN, "{{{"), (PHP, " $x "), (ECHO_CLOSE, "}}}")]
+        );
+    }
+
+    #[test]
+    fn lex_escaped_triple_echo() {
+        assert_eq!(toks("@{{{ $x }}}"), [(ESCAPED, "@{{{ $x }}}")]);
+    }
+
+    #[test]
+    fn lex_triple_open_without_triple_close() {
+        assert_eq!(
+            toks("{{{ $x }}"),
+            [(ECHO_OPEN, "{{"), (PHP, "{ $x "), (ECHO_CLOSE, "}}")]
         );
     }
 }
