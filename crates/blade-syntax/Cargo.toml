@@ -1,0 +1,9 @@
+[package]
+name = "blade-syntax"
+description = "Lossless parser for Laravel Blade templates"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
