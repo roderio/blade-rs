@@ -52,3 +52,19 @@ jobs:
       - run: cargo xtask corpus
       - run: cargo test -p blade-syntax --test corpus -- --nocapture
       - run: cargo test -p blade-lint --test corpus -- --nocapture
+
+  composer:
+    name: composer launcher
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.1"
+          extensions: zip, phar, zlib
+          tools: composer
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -p blade-cli
+      - run: composer validate --strict
+      - run: php php/tests/run.php

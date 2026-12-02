@@ -1,0 +1,18 @@
+#!/usr/bin/env php
+<?php
+
+// Composer entry point for roderio/blade-rs: runs the native `blade` binary,
+// downloading it on first use. See php/BladeBinary.php.
+
+declare(strict_types=1);
+
+// Composer's bin proxy passes the autoloader path; it gives us InstalledVersions.
+if (isset($GLOBALS['_composer_autoload_path'])) {
+    require_once $GLOBALS['_composer_autoload_path'];
+} elseif (is_file(__DIR__ . '/../../../autoload.php')) {
+    require_once __DIR__ . '/../../../autoload.php';
+}
+
+require __DIR__ . '/../php/BladeBinary.php';
+
+exit(BladeRs\BladeBinary::run($argv));

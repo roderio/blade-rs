@@ -1,0 +1,17 @@
+{
+    "name": "roderio/blade-rs",
+    "description": "Fast, Node-free linter for Laravel Blade templates. Installs the native blade binary.",
+    "type": "library",
+    "keywords": ["laravel", "blade", "linter", "lint", "dev"],
+    "homepage": "https://github.com/roderio/blade-rs",
+    "license": ["MIT", "Apache-2.0"],
+    "require": {
+        "php": ">=8.1",
+        "composer-runtime-api": "^2.2"
+    },
+    "bin": ["bin/blade"],
+    "support": {
+        "issues": "https://github.com/roderio/blade-rs/issues",
+        "source": "https://github.com/roderio/blade-rs"
+    }
+}
