@@ -1,0 +1,67 @@
+# Real-world Blade templates used to test blade-rs.
+# Each source is pinned to a commit. Licenses are verified with:
+#   gh api repos/<repo> --jq .license.spdx_id
+# Only MIT, Apache-2.0 and BSD-3-Clause sources are allowed (checked by `cargo xtask corpus`).
+# Pinned 2026-12-02.
+
+[[source]]
+name = "laravel-framework"
+repo = "laravel/framework"
+rev = "f676d46532a58d41d532012d74a3f1f46f77e08e"
+license = "MIT"
+include = [
+    "src/Illuminate/Pagination/resources/views",
+    "src/Illuminate/Foundation/resources/exceptions",
+    "src/Illuminate/Mail/resources/views",
+    "src/Illuminate/Notifications/resources/views",
+    "src/Illuminate/Foundation/Exceptions/views",
+]
+
+[[source]]
+name = "laravel-breeze"
+repo = "laravel/breeze"
+rev = "a2825219f294ffaa57506dd8b30483bfcb1ad642"
+license = "MIT"
+include = ["stubs"]
+
+[[source]]
+name = "laravel-jetstream"
+repo = "laravel/jetstream"
+rev = "10046c0d253b8350e335f29a980e91b7d1719c4d"
+license = "MIT"
+include = ["stubs"]
+
+[[source]]
+name = "laravel-pulse"
+repo = "laravel/pulse"
+rev = "33cc6fc68cd3052aa06227e88e8d933dd3d70a51"
+license = "MIT"
+include = ["resources/views"]
+
+[[source]]
+name = "filament"
+repo = "filamentphp/filament"
+rev = "de3ca0c5d113c3a3ef1307405c16129506a8892a"
+license = "MIT"
+include = ["packages"]
+
+[[source]]
+name = "livewire"
+repo = "livewire/livewire"
+rev = "e8ffabecdfa9795f89f1ba8791161bcab6dab6c6"
+license = "MIT"
+include = ["src"]
+
+[[source]]
+name = "bookstack"
+repo = "BookStackApp/BookStack"
+rev = "26fb1660e5630ca74423be080a544404d227e283"
+license = "MIT"
+include = ["resources/views"]
+
+[[source]]
+name = "laravel-io"
+repo = "laravelio/laravel.io"
+rev = "8a95a7a6b2ee592a3aea37f025a9f0bec4cd9488"
+license = "MIT"
+include = ["resources/views"]
