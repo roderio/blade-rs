@@ -37,8 +37,9 @@ fn has_content(echo: &SyntaxNode) -> bool {
         .any(|c| c.kind() == PHP && c.as_token().is_some_and(|t| !t.text().trim().is_empty()))
 }
 
-/// Raw echoes that can't carry user input: Laravel's form-field helpers, a `$slot`
-/// (already rendered HTML), and a plain string literal (no `$` interpolation).
+/// Raw echoes that can't carry user input, or that `{{ }}` wouldn't escape either:
+/// Laravel's form-field helpers, `$slot` and `$attributes` (both `Htmlable`, and the
+/// attribute bag escapes its own values), and a plain string literal (no `$`).
 fn always_safe(echo: &SyntaxNode) -> bool {
     let Some(php) = echo
         .children_with_tokens()
@@ -48,7 +49,12 @@ fn always_safe(echo: &SyntaxNode) -> bool {
         return false;
     };
     let value = php.text().trim();
-    if value == "csrf_field()" || value == "$slot" || value.starts_with("method_field(") {
+    if value == "csrf_field()"
+        || value == "$slot"
+        || value.starts_with("method_field(")
+        || value == "$attributes"
+        || value.starts_with("$attributes->")
+    {
         return true;
     }
     let literal = |q: char| {

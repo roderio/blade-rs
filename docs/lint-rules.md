@@ -84,7 +84,7 @@ Turning this rule off is possible but rarely what you want. If your project rede
     @method('PUT')
 ```
 
-Only static values are checked. `method="{{ $method }}"` is left alone.
+Only static values are checked. `method="{{ $method }}"` is left alone, and so are forms submitted by JavaScript (`wire:submit`, `x-on:submit`, `@submit`), since the browser never sends them.
 
 ## `raw-echo`
 
@@ -98,7 +98,7 @@ Only static values are checked. `method="{{ $method }}"` is left alone.
 {{ $comment->body }}
 ```
 
-Values that can't carry user input are skipped: `csrf_field()`, `method_field(...)`, `$slot`, and plain string literals like `{!! '<div x-data>' !!}`. Translations (`{!! __('...') !!}`) are still reported, since their replacements can carry input.
+Values that can't carry user input, or that `{{ }}` wouldn't escape anyway, are skipped: `csrf_field()`, `method_field(...)`, `$slot`, `$attributes` (and `$attributes->merge(...)` etc.), and plain string literals like `{!! '<div x-data>' !!}`. Translations (`{!! __('...') !!}`) are still reported, since their replacements can carry input.
 
 If you've checked a value is safe, silence the line with `{{-- blade-lint-ignore-next-line raw-echo --}}`.
 
@@ -119,7 +119,7 @@ If you've checked a value is safe, silence the line with `{{-- blade-lint-ignore
 </form>
 ```
 
-The check is per file. Any `@csrf`, `csrf_field`, `csrf_token` or `_token` in the file counts. Files that pull in other markup (`@include`, `@each`, `@component`, `@livewire`, a component tag like `<x-fields>`, or `$slot`) are skipped, since the token may be in there.
+Forms submitted by JavaScript (`wire:submit`, `x-on:submit`, `@submit`) are skipped. Otherwise the check is per file. Any `@csrf`, `csrf_field`, `csrf_token` or `_token` in the file counts. Files that pull in other markup (`@include`, `@each`, `@component`, `@livewire`, a component tag like `<x-fields>`, or `$slot`) are skipped, since the token may be in there.
 
 ## `forelse`
 
@@ -143,7 +143,7 @@ The check is per file. Any `@csrf`, `csrf_field`, `csrf_token` or `_token` in th
 @endforelse
 ```
 
-It only fires when the `@if` checks that the same collection isn't empty (`$users`, `count($users)`, `count($users) > 0`, `$users->isNotEmpty()`, `! $users->isEmpty()`, `! empty($users)`, `filled($users)`, ...), the first branch holds nothing but the `@foreach`, and there's one `@else`.
+It only fires when the `@if` checks that the same collection isn't empty in a way that already fails on `null` (`count($users)`, `count($users) > 0`, `$users->count()`, `$users->isNotEmpty()`, `! $users->isEmpty()`, ...), the first branch holds nothing but the `@foreach`, and there's one `@else`. Null-safe checks like `@if ($users)`, `! empty($users)` or `filled($users)` aren't reported: `@forelse` runs `foreach` on the value, which throws on `null`, so the rewrite would add a crash.
 
 ## `content-outside-section`
 

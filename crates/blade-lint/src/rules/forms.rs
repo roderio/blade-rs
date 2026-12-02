@@ -1,6 +1,6 @@
 //! `form-method` and `form-csrf`.
 
-use blade_syntax::SyntaxKind::{DIRECTIVE, ECHO, RAW_ECHO, TAG};
+use blade_syntax::SyntaxKind::{ATTRIBUTE, DIRECTIVE, ECHO, RAW_ECHO, TAG};
 use blade_syntax::SyntaxNode;
 
 use super::{Ctx, Finding, attribute_value, directive_name, tag_name};
@@ -64,11 +64,26 @@ fn content_from_elsewhere(ctx: &Ctx) -> bool {
     partial || component || slot
 }
 
-/// Every `<form>` start tag with a static `method`, as `(attribute, value)`.
+/// Every `<form>` start tag with a static `method`, as `(attribute, value)`. Forms
+/// submitted by JavaScript (`wire:submit`, `x-on:submit`, `@submit`) are skipped: the
+/// browser never sends them, so their method and token don't matter.
 fn form_methods(ctx: &Ctx) -> Vec<(SyntaxNode, String)> {
     ctx.nodes(TAG)
         .filter(|tag| tag_name(tag).is_some_and(|n| n.eq_ignore_ascii_case("form")))
+        .filter(|tag| !submitted_by_js(tag))
         .filter_map(|tag| attribute_value(&tag, "method"))
         .filter_map(|(attribute, value)| Some((attribute, value?.trim().to_string())))
         .collect()
+}
+
+fn submitted_by_js(tag: &SyntaxNode) -> bool {
+    tag.children()
+        .filter(|c| c.kind() == ATTRIBUTE)
+        .filter_map(|a| a.first_token())
+        .any(|name| {
+            let name = name.text().to_ascii_lowercase();
+            ["wire:submit", "x-on:submit", "@submit"]
+                .iter()
+                .any(|prefix| name.starts_with(prefix))
+        })
 }

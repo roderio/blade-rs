@@ -67,7 +67,13 @@ A rule gets a `Ctx` with the source text, the parse result, the root node and a 
 - **`forelse`** flagged Filament's `@if (is_array($x))`, a type check where `@forelse` would be wrong. It now needs an emptiness check on the same collection.
 - **`raw-echo`** now skips values that can't carry user input (`csrf_field()`, `$slot`, string literals). That took it from 181 to 132 findings.
 
-Current counts: `raw-echo` 132, `forelse` 3, everything else 0.
+The final review changed three more:
+
+- **`forelse`** no longer fires on null-safe checks (`@if($x)`, `!empty($x)`, `filled($x)`): `@forelse` throws on `null`, so following the advice would add a crash.
+- **`form-method`** and **`form-csrf`** skip forms submitted by JavaScript (`wire:submit`, `x-on:submit`, `@submit`).
+- **`raw-echo`** skips `$attributes`: it's `Htmlable`, so `{{ }}` wouldn't escape it either.
+
+Current counts: `raw-echo` 130, `forelse` 3, everything else 0.
 
 ## A parser fix found on the way
 

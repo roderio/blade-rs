@@ -135,9 +135,7 @@ fn forelse_needs_an_emptiness_check() {
         "count($x) > 0",
         "$x->isNotEmpty()",
         "! $x->isEmpty()",
-        "!empty($x)",
         "$x->count()",
-        "$x",
     ] {
         let t = format!("@if({cond}) @foreach($x as $a) y @endforeach @else none @endif");
         assert_eq!(ids(&t), ["forelse"], "{t}");
@@ -164,5 +162,39 @@ fn raw_echo_skips_values_that_are_always_safe() {
         "{!! $article->excerpt() !!}",
     ] {
         assert_eq!(ids(t), ["raw-echo"], "{t}");
+    }
+}
+
+// @forelse runs foreach on the value, which throws on null. These conditions are
+// null-safe, so the @if version is safer than the suggested rewrite.
+#[test]
+fn forelse_skips_null_safe_conditions() {
+    for cond in ["$x", "!empty($x)", "filled($x)"] {
+        let t = format!("@if({cond}) @foreach($x as $a) y @endforeach @else none @endif");
+        assert!(ids(&t).is_empty(), "{t}: {:?}", ids(&t));
+    }
+}
+
+// From Jetstream's stubs: $attributes is Htmlable, so {{ }} wouldn't escape it either.
+#[test]
+fn raw_echo_skips_attributes() {
+    for t in [
+        "{!! $attributes !!}",
+        "{!! $attributes->merge(['class' => 'input']) !!}",
+    ] {
+        assert!(ids(t).is_empty(), "{t}: {:?}", ids(t));
+    }
+}
+
+// Livewire and Alpine handle the submit in JS, so method and token don't apply.
+#[test]
+fn form_rules_skip_js_handled_forms() {
+    for t in [
+        r#"<form method="PUT" wire:submit="save">"#,
+        r#"<form method="post" wire:submit.prevent="save">"#,
+        r#"<form method="delete" x-on:submit.prevent="go()">"#,
+        r#"<form method="put" @submit.prevent="go()">"#,
+    ] {
+        assert!(ids(t).is_empty(), "{t}: {:?}", ids(t));
     }
 }

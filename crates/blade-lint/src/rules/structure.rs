@@ -51,9 +51,10 @@ fn only_foreach(body: &SyntaxNode) -> Option<SyntaxNode> {
 }
 
 /// Conditions that mean "`{}` has items", compared with all whitespace removed. Only
-/// these make `@forelse` a drop-in replacement: `@if(is_array($x))` is a type check.
+/// these make `@forelse` a drop-in replacement: `@if(is_array($x))` is a type check,
+/// and null-safe checks (`$x`, `!empty($x)`, `filled($x)`) would turn a null into a
+/// crash, since `@forelse` runs `foreach` on the value. These all fail on null already.
 const NOT_EMPTY: &[&str] = &[
-    "{}",
     "count({})",
     "count({})>0",
     "count({})>=1",
@@ -65,8 +66,6 @@ const NOT_EMPTY: &[&str] = &[
     "{}->count()>0",
     "{}->isNotEmpty()",
     "!{}->isEmpty()",
-    "!empty({})",
-    "filled({})",
 ];
 
 /// Whether the `@if` args `(...)` check that `expr` is not empty.
