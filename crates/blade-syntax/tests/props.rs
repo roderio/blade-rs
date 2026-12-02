@@ -42,6 +42,22 @@ const FRAGMENTS: &[&str] = &[
     "@enddisk",
     "@elsedisk",
     "\t",
+    // HTML
+    "<",
+    ">",
+    "</",
+    "/>",
+    "<div",
+    "</div>",
+    "<script>",
+    "</script>",
+    "<!--",
+    "-->",
+    "=",
+    "class=\"",
+    "@click",
+    "<x-a",
+    ":b=\"",
 ];
 
 fn blade_like() -> impl Strategy<Value = String> {
