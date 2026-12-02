@@ -39,7 +39,11 @@ impl<'a> Lexer<'a> {
             {
                 continue;
             }
-            if rest.starts_with("{!!") {
+            if rest.starts_with('@') {
+                self.at_sign();
+            } else if rest.starts_with("<?=") || starts_with_php_open(rest) {
+                self.php_tag();
+            } else if rest.starts_with("{!!") {
                 self.echo(
                     SyntaxKind::RAW_ECHO_OPEN,
                     3,
@@ -53,6 +57,60 @@ impl<'a> Lexer<'a> {
             }
         }
         self.flush_text();
+    }
+
+    /// Handles an `@`. Mirrors Blade's `\B@(@?\w+(?:::\w+)?)([ \t]*)(\(...\))?`.
+    fn at_sign(&mut self) {
+        // `\B@`: an `@` right after a word character is text (e.g. an email address).
+        let after_word = self.src[..self.pos]
+            .chars()
+            .next_back()
+            .is_some_and(is_word_char);
+        let rest = self.rest();
+        let escaped = rest[1..].starts_with('@');
+        let name_start = if escaped { 2 } else { 1 };
+        let name_len = directive_name_len(&rest[name_start..]);
+        if after_word || name_len == 0 {
+            self.bump_char();
+            return;
+        }
+        if escaped {
+            // `@@if` prints a literal `@if`.
+            self.emit(SyntaxKind::ESCAPED, name_start + name_len);
+            return;
+        }
+        self.emit(SyntaxKind::DIRECTIVE_NAME, name_start + name_len);
+        self.directive_args();
+    }
+
+    /// Optional `[ \t]*(...)` after a directive name. Without a balanced `(...)`,
+    /// nothing is consumed and the spaces stay part of the following text.
+    fn directive_args(&mut self) {
+        let rest = self.rest();
+        let spaces = rest.len() - rest.trim_start_matches([' ', '\t']).len();
+        if !rest[spaces..].starts_with('(') {
+            return;
+        }
+        if let Some(args_len) = balanced_args_len(&rest[spaces..]) {
+            if spaces > 0 {
+                self.emit(SyntaxKind::WHITESPACE, spaces);
+            }
+            self.emit(SyntaxKind::DIRECTIVE_ARGS, args_len);
+        }
+    }
+
+    /// `<?php ... ?>` or `<?= ... ?>`. Blade never compiles inside these. PHP allows the
+    /// closing `?>` to be omitted at the end of a file, so the body may run to the end.
+    fn php_tag(&mut self) {
+        let open_len = if self.rest().starts_with("<?=") { 3 } else { 5 };
+        self.emit(SyntaxKind::PHP_OPEN, open_len);
+        let body_len = self.rest().find("?>").unwrap_or(self.rest().len());
+        if body_len > 0 {
+            self.emit(SyntaxKind::PHP, body_len);
+        }
+        if self.rest().starts_with("?>") {
+            self.emit(SyntaxKind::PHP_CLOSE, 2);
+        }
     }
 
     fn rest(&self) -> &'a str {
@@ -102,6 +160,64 @@ impl<'a> Lexer<'a> {
         self.pos += len;
         self.text_start = self.pos;
     }
+}
+
+/// ASCII `\w`, as in Blade's (non-Unicode) PCRE patterns.
+fn is_word_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+fn word_len(s: &str) -> usize {
+    s.len() - s.trim_start_matches(is_word_char).len()
+}
+
+/// Length of `\w+(?:::\w+)?` at the start of `s`, or 0.
+fn directive_name_len(s: &str) -> usize {
+    let first = word_len(s);
+    if first == 0 {
+        return 0;
+    }
+    match s[first..].strip_prefix("::").map(word_len) {
+        Some(second) if second > 0 => first + 2 + second,
+        _ => first,
+    }
+}
+
+/// `s` starts with `(`. Returns the length up to and including the matching `)`,
+/// ignoring parentheses inside PHP `'...'` and `"..."` strings. `None` if unbalanced.
+fn balanced_args_len(s: &str) -> Option<usize> {
+    let bytes = s.as_bytes();
+    let mut depth = 0usize;
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i + 1);
+                }
+            }
+            quote @ (b'\'' | b'"') => {
+                i += 1;
+                while i < bytes.len() && bytes[i] != quote {
+                    if bytes[i] == b'\\' {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+/// `<?php` must be followed by whitespace or the end of input to open a PHP tag.
+fn starts_with_php_open(s: &str) -> bool {
+    s.strip_prefix("<?php")
+        .is_some_and(|after| after.is_empty() || after.starts_with(char::is_whitespace))
 }
 
 #[cfg(test)]
@@ -188,5 +304,89 @@ mod tests {
             toks("{{-- x }}"),
             [(ECHO_OPEN, "{{"), (PHP, "-- x "), (ECHO_CLOSE, "}}")]
         );
+    }
+
+    #[test]
+    fn lex_directive_without_args() {
+        assert_eq!(toks("@csrf"), [(DIRECTIVE_NAME, "@csrf")]);
+    }
+
+    #[test]
+    fn lex_directive_with_args_and_space() {
+        assert_eq!(
+            toks("@if ($a)"),
+            [
+                (DIRECTIVE_NAME, "@if"),
+                (WHITESPACE, " "),
+                (DIRECTIVE_ARGS, "($a)")
+            ]
+        );
+    }
+
+    #[test]
+    fn lex_args_nested_parens() {
+        assert_eq!(
+            toks("@if(count($a) > 1)x"),
+            [
+                (DIRECTIVE_NAME, "@if"),
+                (DIRECTIVE_ARGS, "(count($a) > 1)"),
+                (TEXT, "x")
+            ]
+        );
+    }
+
+    #[test]
+    fn lex_args_ignore_parens_in_strings() {
+        assert_eq!(
+            toks(r#"@if($x === ')' && $y == "(\"(")"#),
+            [
+                (DIRECTIVE_NAME, "@if"),
+                (DIRECTIVE_ARGS, r#"($x === ')' && $y == "(\"(")"#)
+            ]
+        );
+    }
+
+    #[test]
+    fn lex_at_after_word_char_is_text() {
+        assert_eq!(
+            toks("mail support@laravel.com"),
+            [(TEXT, "mail support@laravel.com")]
+        );
+    }
+
+    #[test]
+    fn lex_escaped_directive() {
+        assert_eq!(toks("@@if"), [(ESCAPED, "@@if")]);
+    }
+
+    #[test]
+    fn lex_double_colon_name() {
+        assert_eq!(toks("@foo::bar"), [(DIRECTIVE_NAME, "@foo::bar")]);
+    }
+
+    #[test]
+    fn lex_unbalanced_args_are_text() {
+        assert_eq!(toks("@if($a"), [(DIRECTIVE_NAME, "@if"), (TEXT, "($a")]);
+    }
+
+    #[test]
+    fn lex_space_without_args_is_text() {
+        assert_eq!(
+            toks("@else <b>"),
+            [(DIRECTIVE_NAME, "@else"), (TEXT, " <b>")]
+        );
+    }
+
+    #[test]
+    fn lex_php_tag() {
+        assert_eq!(
+            toks("<?php echo 1; ?>"),
+            [(PHP_OPEN, "<?php"), (PHP, " echo 1; "), (PHP_CLOSE, "?>")]
+        );
+    }
+
+    #[test]
+    fn lex_lone_at_is_text() {
+        assert_eq!(toks("@ x @"), [(TEXT, "@ x @")]);
     }
 }
