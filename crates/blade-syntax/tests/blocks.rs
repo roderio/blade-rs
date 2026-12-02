@@ -10,7 +10,11 @@ fn tree(t: &str) -> String {
 }
 
 fn errors(t: &str) -> Vec<String> {
-    parse(t).errors().iter().map(|e| e.message.clone()).collect()
+    parse(t)
+        .errors()
+        .iter()
+        .map(|e| e.message.clone())
+        .collect()
 }
 
 #[test]
@@ -116,4 +120,15 @@ fn unclosed_args_on_an_opener_still_pair_with_the_closer() {
     let t = "@if($a <p>x</p> @endif";
     assert_eq!(errors(t), ["unclosed ( in directive arguments"]);
     assert!(tree(t).starts_with("(ROOT (BLOCK"), "{}", tree(t));
+}
+
+// Laravel's `startPush($section, $content)` / `startPrepend` append the content right
+// away when it's given, so the two-argument form needs no closer.
+#[test]
+fn push_and_prepend_with_two_args_are_inline() {
+    for t in ["@push('body-class', 'tri-layout ')", "@prepend('s', 'x')"] {
+        assert!(!tree(t).contains("BLOCK"), "{}", tree(t));
+        assert!(errors(t).is_empty(), "{t}: {:?}", errors(t));
+    }
+    assert!(tree("@push('scripts') x @endpush").contains("BLOCK"));
 }

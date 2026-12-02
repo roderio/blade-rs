@@ -1,0 +1,23 @@
+[package]
+name = "blade-syntax-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+blade-syntax = { path = "../crates/blade-syntax" }
+
+# Kept out of the main workspace: it needs nightly Rust and libFuzzer.
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "parse"
+path = "fuzz_targets/parse.rs"
+test = false
+doc = false
+bench = false

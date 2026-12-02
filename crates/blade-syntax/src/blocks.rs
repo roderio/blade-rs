@@ -23,7 +23,7 @@ pub(crate) enum ArgRule {
     /// middle of `@forelse`).
     Required,
     /// Opens a block only with exactly one argument (`@section('a')`); with two it's
-    /// inline (`@section('title', 'Home')`).
+    /// inline (`@section('title', 'Home')`). Also `@push`, `@prepend` and `@slot`.
     ExactlyOne,
 }
 
@@ -68,8 +68,9 @@ static BLOCKS: &[BlockSpec] = &[
         &["endsection", "show", "stop", "append", "overwrite"],
         ExactlyOne,
     ),
-    block("push", &[], &["endpush"], Any),
-    block("prepend", &[], &["endprepend"], Any),
+    // `@push('name', 'content')` appends immediately (Laravel's startPush), no closer.
+    block("push", &[], &["endpush"], ExactlyOne),
+    block("prepend", &[], &["endprepend"], ExactlyOne),
     block("pushonce", &[], &["endpushonce"], Any),
     block("prependonce", &[], &["endprependonce"], Any),
     block("pushif", &[], &["endpushif"], Any),

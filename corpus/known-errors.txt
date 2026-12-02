@@ -1,0 +1,8 @@
+# Parse errors in the real-world corpus that are expected, one per line:
+#   <source>/<path inside corpus/files>: <error message>  # why it's expected
+# The corpus test fails if an error appears that isn't listed here, or if a listed
+# error no longer occurs, so this list can't go stale.
+laravel-io/resources/views/components/articles/form.blade.php: unclosed @error: expected @enderror  # laravel.io overrides @error as an inline directive (resources/macros/blade.php)
+laravel-io/resources/views/forum/threads/show.blade.php: unclosed @error: expected @enderror  # same @error override
+livewire/src/Compiler/Fixtures/sfc-component-with-assets-and-script-directives.blade.php: unclosed @assets: expected @endassets  # Livewire test fixture: "@assets" appears inside a JS string on purpose
+livewire/src/Compiler/Fixtures/sfc-component-with-assets-and-script-directives.blade.php: unclosed @script: expected @endscript  # same fixture, "@script" inside a JS string
