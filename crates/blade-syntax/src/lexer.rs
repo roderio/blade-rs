@@ -10,10 +10,31 @@ pub(crate) fn lex(text: &str) -> Vec<(SyntaxKind, &str)> {
         pos: 0,
         text_start: 0,
         out: Vec::new(),
+        mode: Mode::Text,
+        raw_after: None,
     };
     lexer.run();
     lexer.out
 }
+
+/// Where the lexer is in the HTML. Blade constructs are recognised in every mode.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// Between tags.
+    Text,
+    /// Inside `<name ...` or `</name ...`, before its `>`.
+    Tag,
+    /// Inside a quoted attribute value; the byte is the quote that ends it.
+    Quoted(u8),
+    /// Inside `<script>`, `<style>`, `<textarea>` or `<title>`: no tags until the
+    /// matching end tag.
+    RawText(&'static str),
+    /// Inside `<!-- ... -->`. Blade still compiles here, so this isn't one token.
+    HtmlComment,
+}
+
+/// Elements whose content is raw text: a `<` inside them never starts a tag.
+const RAW_TEXT_ELEMENTS: [&str; 4] = ["script", "style", "textarea", "title"];
 
 struct Lexer<'a> {
     src: &'a str,
@@ -22,46 +43,186 @@ struct Lexer<'a> {
     /// Start of the pending `TEXT` run (equal to `pos` when nothing is pending).
     text_start: usize,
     out: Vec<(SyntaxKind, &'a str)>,
+    mode: Mode,
+    /// For the start tag being lexed: the raw-text element it opens, if any.
+    raw_after: Option<&'static str>,
 }
 
 impl<'a> Lexer<'a> {
     fn run(&mut self) {
         while self.pos < self.src.len() {
-            let rest = self.rest();
-            if let Some(after) = rest.strip_prefix("{{--") {
-                if let Some(end) = after.find("--}}") {
-                    self.emit(SyntaxKind::COMMENT, 4 + end + 4);
-                    continue;
-                }
-                // No closing `--}}`: Blade falls through to its echo pattern.
-            }
-            if rest.starts_with("@{{") && self.escaped(3, "}}")
-                || rest.starts_with("@{!!") && self.escaped(4, "!!}")
-            {
+            if self.blade() {
                 continue;
             }
-            if rest.starts_with('@') {
-                self.at_sign();
-            } else if rest.starts_with("<?=") || starts_with_php_open(rest) {
-                self.php_tag();
-            } else if rest.starts_with("{!!") {
-                self.echo(
-                    SyntaxKind::RAW_ECHO_OPEN,
-                    3,
-                    "!!}",
-                    SyntaxKind::RAW_ECHO_CLOSE,
-                );
-            } else if rest.starts_with("{{") {
-                self.echo(SyntaxKind::ECHO_OPEN, 2, "}}", SyntaxKind::ECHO_CLOSE);
-            } else {
-                self.bump_char();
+            match self.mode {
+                Mode::Text => self.text(),
+                Mode::Tag => self.tag(),
+                Mode::Quoted(quote) => {
+                    if self.rest().as_bytes()[0] == quote {
+                        self.emit(SyntaxKind::QUOTE, 1);
+                        self.mode = Mode::Tag;
+                    } else {
+                        self.bump_char();
+                    }
+                }
+                Mode::RawText(name) => {
+                    if ends_raw_text(self.rest(), name) {
+                        self.mode = Mode::Text;
+                    } else {
+                        self.bump_char();
+                    }
+                }
+                Mode::HtmlComment => {
+                    if self.rest().starts_with("-->") {
+                        self.emit(SyntaxKind::HTML_COMMENT_CLOSE, 3);
+                        self.mode = Mode::Text;
+                    } else {
+                        self.bump_char();
+                    }
+                }
             }
         }
         self.flush_text();
     }
 
+    /// Lexes a Blade construct at the cursor, if there is one. Returns whether it did.
+    fn blade(&mut self) -> bool {
+        let rest = self.rest();
+        if let Some(after) = rest.strip_prefix("{{--") {
+            if let Some(end) = after.find("--}}") {
+                self.emit(SyntaxKind::COMMENT, 4 + end + 4);
+                return true;
+            }
+            // No closing `--}}`: Blade falls through to its echo pattern.
+        }
+        if rest.starts_with("@{{") && self.escaped(3, "}}")
+            || rest.starts_with("@{!!") && self.escaped(4, "!!}")
+        {
+            return true;
+        }
+        if rest.starts_with('@') {
+            return self.at_sign();
+        }
+        if rest.starts_with("<?=") || starts_with_php_open(rest) {
+            self.php_tag();
+        } else if rest.starts_with("{!!") {
+            self.echo(
+                SyntaxKind::RAW_ECHO_OPEN,
+                3,
+                "!!}",
+                SyntaxKind::RAW_ECHO_CLOSE,
+            );
+        } else if rest.starts_with("{{") {
+            self.echo(SyntaxKind::ECHO_OPEN, 2, "}}", SyntaxKind::ECHO_CLOSE);
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// Between tags: HTML comments, doctypes and tag openers. Anything else is text.
+    fn text(&mut self) {
+        let rest = self.rest();
+        let bytes = rest.as_bytes();
+        if rest.starts_with("<!--") {
+            self.emit(SyntaxKind::HTML_COMMENT_OPEN, 4);
+            self.mode = Mode::HtmlComment;
+        } else if bytes
+            .get(..9)
+            .is_some_and(|b| b.eq_ignore_ascii_case(b"<!doctype"))
+        {
+            let len = rest.find('>').map_or(rest.len(), |i| i + 1);
+            self.emit(SyntaxKind::DOCTYPE, len);
+        } else if rest.starts_with("</") && bytes.get(2).is_some_and(u8::is_ascii_alphabetic) {
+            self.emit(SyntaxKind::END_TAG_OPEN, 2);
+            self.tag_name();
+            self.raw_after = None;
+            self.mode = Mode::Tag;
+        } else if rest.starts_with('<') && bytes.get(1).is_some_and(u8::is_ascii_alphabetic) {
+            self.emit(SyntaxKind::TAG_OPEN, 1);
+            let name = self.tag_name();
+            self.raw_after = RAW_TEXT_ELEMENTS
+                .into_iter()
+                .find(|raw| name.eq_ignore_ascii_case(raw));
+            self.mode = Mode::Tag;
+        } else {
+            self.bump_char();
+        }
+    }
+
+    /// `[A-Za-z][A-Za-z0-9_:.-]*` as a `TAG_NAME`; the cursor is on the letter.
+    fn tag_name(&mut self) -> &'a str {
+        let rest = self.rest();
+        let len = rest
+            .bytes()
+            .position(|b| !(b.is_ascii_alphanumeric() || matches!(b, b'_' | b':' | b'.' | b'-')))
+            .unwrap_or(rest.len());
+        self.emit(SyntaxKind::TAG_NAME, len);
+        &rest[..len]
+    }
+
+    /// Inside a tag: whitespace, the tag's end, `=`, attribute names and values.
+    fn tag(&mut self) {
+        let rest = self.rest();
+        let first = rest.as_bytes()[0];
+        let space = rest.len()
+            - rest
+                .trim_start_matches(|c: char| c.is_ascii_whitespace())
+                .len();
+        if space > 0 {
+            self.emit(SyntaxKind::WHITESPACE, space);
+        } else if rest.starts_with("/>") {
+            self.emit(SyntaxKind::TAG_SELF_CLOSE, 2);
+            self.mode = Mode::Text;
+        } else if first == b'>' {
+            self.emit(SyntaxKind::TAG_CLOSE, 1);
+            self.mode = self.raw_after.take().map_or(Mode::Text, Mode::RawText);
+        } else if first == b'=' {
+            self.emit(SyntaxKind::EQ, 1);
+        } else if self.after_eq() && matches!(first, b'"' | b'\'') {
+            self.emit(SyntaxKind::QUOTE, 1);
+            self.mode = Mode::Quoted(first);
+        } else if self.after_eq() {
+            let len = self.run_len(|b| b.is_ascii_whitespace() || b == b'>');
+            self.emit(SyntaxKind::TEXT, len);
+        } else {
+            let len = self.run_len(|b| b.is_ascii_whitespace() || matches!(b, b'=' | b'>'));
+            self.emit(SyntaxKind::ATTR_NAME, len);
+        }
+    }
+
+    /// Whether the last token, ignoring whitespace, is an `EQ`: the cursor is where an
+    /// attribute value starts.
+    fn after_eq(&self) -> bool {
+        self.out
+            .iter()
+            .rev()
+            .find(|(kind, _)| *kind != SyntaxKind::WHITESPACE)
+            .is_some_and(|(kind, _)| *kind == SyntaxKind::EQ)
+    }
+
+    /// Length of the run at the cursor that ends before a byte matching `stop`, a `/>`,
+    /// or anything Blade would lex: an echo opener or a directive `@`. At least one
+    /// character long.
+    fn run_len(&self, stop: impl Fn(u8) -> bool) -> usize {
+        let rest = self.rest();
+        let bytes = rest.as_bytes();
+        let first = rest.chars().next().map_or(0, char::len_utf8);
+        (first..rest.len())
+            .find(|&i| {
+                let b = bytes[i];
+                stop(b)
+                    || bytes[i..].starts_with(b"/>")
+                    || bytes[i..].starts_with(b"{{")
+                    || bytes[i..].starts_with(b"{!!")
+                    || b == b'@' && !is_word_char(char::from(bytes[i - 1]))
+            })
+            .unwrap_or(rest.len())
+    }
+
     /// Handles an `@`. Mirrors Blade's `\B@(@?\w+(?:::\w+)?)([ \t]*)(\(...\))?`.
-    fn at_sign(&mut self) {
+    /// Returns `false`, consuming nothing, when the `@` isn't Blade.
+    fn at_sign(&mut self) -> bool {
         // `\B@`: an `@` right after a word character is text (e.g. an email address).
         let after_word = self.src[..self.pos]
             .chars()
@@ -72,13 +233,12 @@ impl<'a> Lexer<'a> {
         let name_start = if escaped { 2 } else { 1 };
         let name_len = directive_name_len(&rest[name_start..]);
         if after_word || name_len == 0 {
-            self.bump_char();
-            return;
+            return false;
         }
         if escaped {
             // `@@if` prints a literal `@if`.
             self.emit(SyntaxKind::ESCAPED, name_start + name_len);
-            return;
+            return true;
         }
         let name = &rest[1..1 + name_len];
         self.emit(SyntaxKind::DIRECTIVE_NAME, 1 + name_len);
@@ -93,6 +253,7 @@ impl<'a> Lexer<'a> {
         } else {
             self.directive_args(is_known_directive(&name.to_ascii_lowercase()));
         }
+        true
     }
 
     /// Everything up to the first `closer` as one `kind` token, then the closer as a
@@ -270,6 +431,20 @@ fn unknown_args_len(s: &str) -> Option<usize> {
     None
 }
 
+/// Whether `rest` starts with the end tag of raw-text element `name`: `</name`
+/// (any case) followed by whitespace, `>` or `/`.
+fn ends_raw_text(rest: &str, name: &str) -> bool {
+    let Some(after) = rest.as_bytes().strip_prefix(b"</") else {
+        return false;
+    };
+    after
+        .get(..name.len())
+        .is_some_and(|n| n.eq_ignore_ascii_case(name.as_bytes()))
+        && after
+            .get(name.len())
+            .is_some_and(|&b| b.is_ascii_whitespace() || matches!(b, b'>' | b'/'))
+}
+
 /// `<?php` must be followed by whitespace or the end of input to open a PHP tag.
 fn starts_with_php_open(s: &str) -> bool {
     s.strip_prefix("<?php")
@@ -293,7 +468,7 @@ mod tests {
 
     #[test]
     fn lex_plain_text() {
-        assert_eq!(toks("<p>hi</p>"), [(TEXT, "<p>hi</p>")]);
+        assert_eq!(toks("hi there"), [(TEXT, "hi there")]);
     }
 
     #[test]
@@ -427,10 +602,7 @@ mod tests {
 
     #[test]
     fn lex_space_without_args_is_text() {
-        assert_eq!(
-            toks("@else <b>"),
-            [(DIRECTIVE_NAME, "@else"), (TEXT, " <b>")]
-        );
+        assert_eq!(toks("@else x"), [(DIRECTIVE_NAME, "@else"), (TEXT, " x")]);
     }
 
     #[test]
@@ -497,6 +669,119 @@ mod tests {
                 (ECHO_OPEN, "{{"),
                 (PHP, " x "),
                 (ECHO_CLOSE, "}}")
+            ]
+        );
+    }
+
+    #[test]
+    fn lex_start_tag_with_attributes() {
+        assert_eq!(
+            toks(r#"<a href="/x" data-id=7 disabled>"#),
+            [
+                (TAG_OPEN, "<"),
+                (TAG_NAME, "a"),
+                (WHITESPACE, " "),
+                (ATTR_NAME, "href"),
+                (EQ, "="),
+                (QUOTE, "\""),
+                (TEXT, "/x"),
+                (QUOTE, "\""),
+                (WHITESPACE, " "),
+                (ATTR_NAME, "data-id"),
+                (EQ, "="),
+                (TEXT, "7"),
+                (WHITESPACE, " "),
+                (ATTR_NAME, "disabled"),
+                (TAG_CLOSE, ">")
+            ]
+        );
+    }
+
+    #[test]
+    fn lex_end_tag_and_self_closing() {
+        assert_eq!(
+            toks("<br/></p>"),
+            [
+                (TAG_OPEN, "<"),
+                (TAG_NAME, "br"),
+                (TAG_SELF_CLOSE, "/>"),
+                (END_TAG_OPEN, "</"),
+                (TAG_NAME, "p"),
+                (TAG_CLOSE, ">")
+            ]
+        );
+    }
+
+    #[test]
+    fn lex_component_and_slot_names() {
+        let names: Vec<_> = toks("<x-slot:title><livewire:counter />")
+            .into_iter()
+            .filter(|(k, _)| *k == TAG_NAME)
+            .map(|(_, s)| s)
+            .collect();
+        assert_eq!(names, ["x-slot:title", "livewire:counter"]);
+    }
+
+    #[test]
+    fn lex_less_than_that_is_not_a_tag() {
+        let tokens = toks("a < b <3 <{{ $t }}>");
+        assert!(tokens.iter().all(|(k, _)| *k != TAG_OPEN), "{tokens:?}");
+    }
+
+    #[test]
+    fn lex_html_comment_keeps_blade_live() {
+        assert_eq!(
+            toks("<!-- {{ $x }} <b> -->"),
+            [
+                (HTML_COMMENT_OPEN, "<!--"),
+                (TEXT, " "),
+                (ECHO_OPEN, "{{"),
+                (PHP, " $x "),
+                (ECHO_CLOSE, "}}"),
+                (TEXT, " <b> "),
+                (HTML_COMMENT_CLOSE, "-->")
+            ]
+        );
+    }
+
+    #[test]
+    fn lex_doctype() {
+        assert_eq!(
+            toks("<!DOCTYPE html>\n"),
+            [(DOCTYPE, "<!DOCTYPE html>"), (TEXT, "\n")]
+        );
+    }
+
+    #[test]
+    fn script_and_style_are_raw_text() {
+        assert_eq!(
+            toks("<script>if (a<b && c>d) {}</script>"),
+            [
+                (TAG_OPEN, "<"),
+                (TAG_NAME, "script"),
+                (TAG_CLOSE, ">"),
+                (TEXT, "if (a<b && c>d) {}"),
+                (END_TAG_OPEN, "</"),
+                (TAG_NAME, "script"),
+                (TAG_CLOSE, ">")
+            ]
+        );
+        let tokens = toks("<style>@media (max-width: 600px) { a{} }</style>");
+        let opens = tokens.iter().filter(|(k, _)| *k == TAG_OPEN).count();
+        assert_eq!(opens, 1, "{tokens:?}");
+        assert_eq!(tokens.last(), Some(&(TAG_CLOSE, ">")));
+    }
+
+    #[test]
+    fn lex_quote_not_after_eq_is_part_of_name() {
+        assert_eq!(
+            toks("<div 'x'>"),
+            [
+                (TAG_OPEN, "<"),
+                (TAG_NAME, "div"),
+                (WHITESPACE, " "),
+                (ATTR_NAME, "'x'"),
+                (TAG_CLOSE, ">")
             ]
         );
     }

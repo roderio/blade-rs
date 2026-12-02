@@ -8,7 +8,8 @@ pub enum SyntaxKind {
     // Tokens
     /// Anything Blade doesn't treat specially (HTML, CSS, JS, plain text).
     TEXT,
-    /// Spaces or tabs between a directive name and its arguments.
+    /// Spaces or tabs between a directive name and its arguments, or any run of
+    /// whitespace inside an HTML tag.
     WHITESPACE,
     /// `{{`
     ECHO_OPEN,
@@ -32,6 +33,28 @@ pub enum SyntaxKind {
     PHP_OPEN,
     /// `?>`
     PHP_CLOSE,
+    /// `<` starting a start tag.
+    TAG_OPEN,
+    /// `</` starting an end tag.
+    END_TAG_OPEN,
+    /// A tag name, e.g. `div`, `x-slot:title`, `livewire:counter`.
+    TAG_NAME,
+    /// `>` ending a tag.
+    TAG_CLOSE,
+    /// `/>` ending a self-closing tag.
+    TAG_SELF_CLOSE,
+    /// An attribute name, e.g. `class`, `:value`, `wire:model.live`, `@click`.
+    ATTR_NAME,
+    /// `=` between an attribute name and its value.
+    EQ,
+    /// `"` or `'` around an attribute value.
+    QUOTE,
+    /// `<!--`
+    HTML_COMMENT_OPEN,
+    /// `-->`
+    HTML_COMMENT_CLOSE,
+    /// A whole `<!DOCTYPE ...>`.
+    DOCTYPE,
 
     // Nodes
     ROOT,
@@ -43,12 +66,21 @@ pub enum SyntaxKind {
     VERBATIM,
     PHP_BLOCK,
     PHP_TAG,
+    /// A start tag, `<div class="a">` or `<br/>`. Not a whole element: Blade
+    /// directives may open and close elements in different branches.
+    TAG,
+    /// An end tag, `</div>`.
+    END_TAG,
+    /// `name`, `name=value` or `name="value"` inside a tag.
+    ATTRIBUTE,
+    /// An attribute value, with its quotes if it has them.
+    ATTR_VALUE,
     ERROR,
 }
 
 use SyntaxKind::*;
 
-const ALL: [SyntaxKind; 23] = [
+const ALL: [SyntaxKind; 38] = [
     TEXT,
     WHITESPACE,
     ECHO_OPEN,
@@ -62,6 +94,17 @@ const ALL: [SyntaxKind; 23] = [
     DIRECTIVE_ARGS,
     PHP_OPEN,
     PHP_CLOSE,
+    TAG_OPEN,
+    END_TAG_OPEN,
+    TAG_NAME,
+    TAG_CLOSE,
+    TAG_SELF_CLOSE,
+    ATTR_NAME,
+    EQ,
+    QUOTE,
+    HTML_COMMENT_OPEN,
+    HTML_COMMENT_CLOSE,
+    DOCTYPE,
     ROOT,
     ECHO,
     RAW_ECHO,
@@ -71,6 +114,10 @@ const ALL: [SyntaxKind; 23] = [
     VERBATIM,
     PHP_BLOCK,
     PHP_TAG,
+    TAG,
+    END_TAG,
+    ATTRIBUTE,
+    ATTR_VALUE,
     ERROR,
 ];
 
