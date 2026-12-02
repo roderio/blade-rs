@@ -6,7 +6,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-publish.workspace = true
+readme = "README.md"
+keywords = ["laravel", "blade", "parser", "php", "lossless"]
+categories = ["parser-implementations", "template-engine"]
 
 [dev-dependencies]
 proptest = "1"

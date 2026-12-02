@@ -10,7 +10,7 @@ use std::process::ExitCode;
 use blade_lint::Severity;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
-/// Fast, Node-free Laravel Blade linter and formatter.
+/// Fast, Node-free linter for Laravel Blade templates.
 #[derive(Parser)]
 #[command(name = "blade", version, arg_required_else_help = true)]
 struct Cli {

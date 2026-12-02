@@ -1,0 +1,21 @@
+# Changelog
+
+All notable changes to this project are listed here. Versions follow [Semantic Versioning](https://semver.org/); until 1.0, a minor version bump may break the API.
+
+## 0.1.0
+
+The first release: a parser and a linter.
+
+### `blade-syntax`
+
+- A lossless parser for Blade: echoes (`{{ }}`, `{!! !!}`, `{{{ }}}`), comments, escapes, directives with balanced arguments, `@verbatim` and `@php` raw blocks, and `<?php ?>` tags.
+- Block pairing for every built-in block directive in Laravel 12 and Livewire, including `@forelse`/`@empty`, `@switch`/`@case`, `@section`/`@show`, the argument-dependent forms of `@push`, `@section`, `@slot` and `@lang`, and custom `Blade::if` conditionals.
+- An HTML tag layer: tags, attributes, quoted and unquoted values, components (`<x-alert>`, `<x-slot:title>`, `<livewire:counter>`), Alpine attributes (`@click.outside`), HTML comments, doctypes, and raw-text elements (`<script>`, `<style>`, `<textarea>`, `<title>`). Tags split across `@if` branches parse without errors.
+- Parse errors for unclosed blocks, echoes, arguments, tags and attribute values, and for stray closers.
+
+### `blade-lint` and `blade lint`
+
+- 8 rules: `syntax`, `empty-echo`, `form-method`, `raw-echo`, `form-csrf`, `forelse`, `content-outside-section`, `duplicate-props`.
+- Output as text with source snippets, JSON, or GitHub Actions annotations.
+- `blade.toml` to change rule levels, and `{{-- blade-lint-ignore-next-line --}}` comments.
+- Walks directories for `*.blade.php`, respecting `.gitignore`.

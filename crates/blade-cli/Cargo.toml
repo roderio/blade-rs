@@ -1,19 +1,21 @@
 [package]
 name = "blade-cli"
-description = "Fast, Node-free Laravel Blade linter and formatter"
+description = "Fast, Node-free linter for Laravel Blade templates"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-publish.workspace = true
+readme = "README.md"
+keywords = ["laravel", "blade", "linter", "php", "cli"]
+categories = ["command-line-utilities", "development-tools"]
 
 [[bin]]
 name = "blade"
 path = "src/main.rs"
 
 [dependencies]
-blade-lint = { path = "../blade-lint" }
+blade-lint = { path = "../blade-lint", version = "0.1.0" }
 clap = { version = "4", features = ["derive"] }
 # 0.4.30 uses let-chains (Rust 1.88) without declaring a rust-version; MSRV is 1.85.
 ignore = ">=0.4.23, <0.4.30"

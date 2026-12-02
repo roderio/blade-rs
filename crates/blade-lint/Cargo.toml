@@ -6,7 +6,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-publish.workspace = true
+readme = "README.md"
+keywords = ["laravel", "blade", "linter", "lint", "php"]
+categories = ["development-tools"]
 
 [dependencies]
-blade-syntax = { path = "../blade-syntax" }
+blade-syntax = { path = "../blade-syntax", version = "0.1.0" }
