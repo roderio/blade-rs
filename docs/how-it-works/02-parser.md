@@ -5,7 +5,7 @@
 - **It's lossless.** `parse(t).syntax().to_string() == t` for *any* input, byte for byte: CRLF, a BOM, emoji, broken Blade, everything. The formatter will depend on this.
 - **It never fails.** Problems become `ParseError`s with a message and a byte range. The tree is still built.
 
-This step covers Blade's own constructs. HTML (tags, attributes, `<x-components>`, slots) is still plain `TEXT`. That's Step 3.
+This step covers Blade's own constructs. HTML (tags, attributes, `<x-components>`, slots) is covered in [03-html-layer.md](03-html-layer.md).
 
 ## Two stages
 
