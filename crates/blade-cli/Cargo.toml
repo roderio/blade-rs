@@ -13,7 +13,13 @@ name = "blade"
 path = "src/main.rs"
 
 [dependencies]
+blade-lint = { path = "../blade-lint" }
 clap = { version = "4", features = ["derive"] }
+# 0.4.30 uses let-chains (Rust 1.88) without declaring a rust-version; MSRV is 1.85.
+ignore = ">=0.4.23, <0.4.30"
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
 
 [dev-dependencies]
 assert_cmd = "2"
+tempfile = "3"
