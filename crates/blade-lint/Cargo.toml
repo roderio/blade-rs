@@ -12,4 +12,4 @@ keywords = ["laravel", "blade", "linter", "lint", "php"]
 categories = ["development-tools"]
 
 [dependencies]
-blade-syntax = { path = "../blade-syntax", version = "0.1.0" }
+blade-syntax = { path = "../blade-syntax", version = "0.1.1" }

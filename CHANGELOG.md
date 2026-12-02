@@ -2,7 +2,9 @@
 
 All notable changes to this project are listed here. Versions follow [Semantic Versioning](https://semver.org/); until 1.0, a minor version bump may break the API.
 
-## Unreleased
+## 0.1.1
+
+Bug fixes for the Composer launcher, the playground and the docs. The parser and lint rules are unchanged from 0.1.0.
 
 ### Fixed
 

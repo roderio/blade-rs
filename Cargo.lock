@@ -111,7 +111,7 @@ checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 
 [[package]]
 name = "blade-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "assert_cmd",
  "blade-lint",
@@ -125,14 +125,14 @@ dependencies = [
 
 [[package]]
 name = "blade-lint"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "blade-syntax",
 ]
 
 [[package]]
 name = "blade-syntax"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "proptest",
  "rowan",
@@ -140,7 +140,7 @@ dependencies = [
 
 [[package]]
 name = "blade-wasm"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "blade-lint",
  "blade-syntax",
