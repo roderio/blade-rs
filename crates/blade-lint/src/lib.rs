@@ -24,11 +24,13 @@ pub use rules::{RuleInfo, rules};
 pub fn lint(text: &str, config: &Config) -> Vec<Diagnostic> {
     let parse = blade_syntax::parse(text);
     let ctx = rules::Ctx {
+        text,
         parse: &parse,
         root: parse.syntax(),
+        index: LineIndex::new(text),
     };
-    let index = LineIndex::new(text);
-    let ignores = suppress::Suppressions::collect(&ctx.root, text, &index);
+    let index = &ctx.index;
+    let ignores = suppress::Suppressions::collect(&ctx.root, text, index);
 
     let mut out = Vec::new();
     for rule in rules::RULES {
