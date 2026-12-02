@@ -93,7 +93,7 @@ The user maintains this long-term, so they need to own the code. Claude builds i
 
 ## Execution note
 
-Implementation starts in this empty folder (`C:\Users\RoderioPC\Desktop\Projects\lovabye`, or a new folder named after the project). The design is saved to `docs/superpowers/specs/2026-12-02-blade-toolchain-design.md`, and a step-by-step implementation plan is written for Step 1 before any code. Creating the GitHub repo and anything public (posting, publishing packages) waits for the user's explicit OK each time.
+Implementation starts in a new, empty project folder. The design is saved to `docs/superpowers/specs/2026-12-02-blade-toolchain-design.md`, and a step-by-step implementation plan is written for Step 1 before any code. Creating the GitHub repo and anything public (posting, publishing packages) waits for the user's explicit OK each time.
 
 ## Left to the builder
 

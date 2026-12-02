@@ -35,6 +35,24 @@ pub fn load_sources(path: &Path) -> anyhow::Result<Vec<Source>> {
 
     let mut seen = HashSet::new();
     for s in &file.source {
+        // `name` becomes a directory under corpus/.cache and corpus/files, which we delete
+        // and run git in, so it must be one plain path segment.
+        if !is_safe_name(&s.name) {
+            bail!("source name `{}` must match [a-z0-9][a-z0-9._-]*", s.name);
+        }
+        if !is_github_repo(&s.repo) {
+            bail!(
+                "source `{}`: repo must be \"owner/name\", got `{}`",
+                s.name,
+                s.repo
+            );
+        }
+        if let Some(bad) = s.include.iter().find(|i| !is_safe_include(i)) {
+            bail!(
+                "source `{}`: include `{bad}` must be a relative path inside the repo (no `..`, no leading `-` or `/`)",
+                s.name
+            );
+        }
         if !seen.insert(s.name.as_str()) {
             bail!("duplicate source name `{}`", s.name);
         }
@@ -61,6 +79,31 @@ pub fn load_sources(path: &Path) -> anyhow::Result<Vec<Source>> {
         }
     }
     Ok(file.source)
+}
+
+fn is_safe_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "._-".contains(c))
+}
+
+fn is_github_repo(repo: &str) -> bool {
+    let part_ok = |p: &str| {
+        !p.is_empty()
+            && !p.starts_with(['-', '.'])
+            && p.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+    };
+    matches!(repo.split_once('/'), Some((owner, name)) if part_ok(owner) && part_ok(name))
+}
+
+fn is_safe_include(include: &str) -> bool {
+    !include.is_empty()
+        && !include.starts_with(['-', '/', '\\'])
+        && !include.contains(':')
+        && include.split(['/', '\\']).all(|seg| seg != "..")
 }
 
 #[cfg(test)]
@@ -105,6 +148,42 @@ mod tests {
     fn load_rejects_short_rev() {
         let err = load(&entry("one", "abc123", "MIT")).unwrap_err();
         assert!(err.to_string().contains("rev"), "{err}");
+    }
+
+    fn custom(name: &str, repo: &str, include: &str) -> String {
+        format!(
+            "[[source]]
+name = \"{name}\"
+repo = \"{repo}\"
+rev = \"{SHA_A}\"
+license = \"MIT\"
+include = [\"{include}\"]
+"
+        )
+    }
+
+    #[test]
+    fn load_rejects_unsafe_name() {
+        for name in ["../..", "a/b", "", "-x", "UPPER"] {
+            let err = load(&custom(name, "owner/repo", "views")).unwrap_err();
+            assert!(err.to_string().contains("name"), "{name:?}: {err}");
+        }
+    }
+
+    #[test]
+    fn load_rejects_bad_repo() {
+        for repo in ["not-a-repo", "a/b/c", "/repo", "owner/", "-o/r"] {
+            let err = load(&custom("one", repo, "views")).unwrap_err();
+            assert!(err.to_string().contains("repo"), "{repo:?}: {err}");
+        }
+    }
+
+    #[test]
+    fn load_rejects_unsafe_include() {
+        for include in ["../x", "views/../../x", "-x", "/abs", "C:/abs", ""] {
+            let err = load(&custom("one", "owner/repo", include)).unwrap_err();
+            assert!(err.to_string().contains("include"), "{include:?}: {err}");
+        }
     }
 
     #[test]

@@ -64,6 +64,9 @@ fn checkout_at(
         std::fs::remove_file(&index)?;
     }
     git(&dir, &["checkout", "--quiet", "--force", rev])?;
+    // Without the old index git can't tell which files the previous rev had, so anything
+    // upstream deleted since then is left behind as untracked. Remove it.
+    git(&dir, &["clean", "-ffdxq"])?;
     Ok(dir)
 }
 
@@ -84,6 +87,51 @@ mod tests {
     use super::*;
 
     const BLADE_LF: &str = "@if($a)\n<p>a</p>\n@endif\n";
+
+    fn commit(repo: &Path, msg: &str) -> String {
+        run(repo, &["add", "-A"]);
+        run(
+            repo,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "--quiet",
+                "-m",
+                msg,
+            ],
+        );
+        run(repo, &["rev-parse", "HEAD"])
+    }
+
+    fn file_url(path: &Path) -> String {
+        format!("file://{}", path.display()).replace('\\', "/")
+    }
+
+    /// Moving a source to a newer rev must not leave behind files that upstream deleted.
+    #[test]
+    fn checkout_drops_files_deleted_upstream() {
+        let tmp = tempfile::tempdir().unwrap();
+        let upstream = tmp.path().join("upstream");
+        std::fs::create_dir_all(upstream.join("views")).unwrap();
+        run(&upstream, &["init", "--quiet"]);
+        std::fs::write(upstream.join("views/a.blade.php"), BLADE_LF).unwrap();
+        std::fs::write(upstream.join("views/b.blade.php"), BLADE_LF).unwrap();
+        let old = commit(&upstream, "old");
+        std::fs::remove_file(upstream.join("views/b.blade.php")).unwrap();
+        let new = commit(&upstream, "new");
+        let cache = tmp.path().join("cache");
+        let url = file_url(&upstream);
+        let include = ["views".to_string()];
+
+        checkout_at(&url, "fixture", &old, &include, &cache).unwrap();
+        let dir = checkout_at(&url, "fixture", &new, &include, &cache).unwrap();
+
+        assert!(dir.join("views/a.blade.php").exists());
+        assert!(!dir.join("views/b.blade.php").exists());
+    }
 
     fn run(cwd: &Path, args: &[&str]) -> String {
         let out = Command::new("git")
@@ -129,7 +177,7 @@ mod tests {
             ],
         );
         let rev = run(&upstream, &["rev-parse", "HEAD"]);
-        let url = format!("file://{}", upstream.display()).replace('\\', "/");
+        let url = file_url(&upstream);
 
         let dir = checkout_at(
             &url,
