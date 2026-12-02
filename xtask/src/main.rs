@@ -2,6 +2,7 @@
 
 mod collect;
 mod fetch;
+mod playground;
 mod sources;
 
 use std::path::{Path, PathBuf};
@@ -23,10 +24,18 @@ enum Cmd {
         #[arg(long)]
         stats: bool,
     },
+    /// Build the WASM playground into playground/pkg.
+    Playground,
 }
 
 fn main() -> anyhow::Result<()> {
-    let Cmd::Corpus { stats } = Cli::parse().command;
+    match Cli::parse().command {
+        Cmd::Corpus { stats } => corpus(stats),
+        Cmd::Playground => playground::run(&workspace_root()),
+    }
+}
+
+fn corpus(stats: bool) -> anyhow::Result<()> {
     let corpus = workspace_root().join("corpus");
     let sources = sources::load_sources(&corpus.join("sources.toml"))?;
     let mut total = 0;
