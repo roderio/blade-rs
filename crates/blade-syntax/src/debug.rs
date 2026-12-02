@@ -12,6 +12,53 @@ pub fn sexp(node: &SyntaxNode) -> String {
     out
 }
 
+/// Prints a tree one element per line, indented two spaces per level, with byte
+/// ranges. Tokens also show their quoted text:
+///
+/// ```text
+/// ROOT@0..8
+///   ECHO@0..8
+///     ECHO_OPEN@0..2 "{{"
+/// ```
+pub fn tree(node: &SyntaxNode) -> String {
+    let mut out = String::new();
+    let mut depth = 0;
+    for event in node.preorder_with_tokens() {
+        let element = match event {
+            rowan::WalkEvent::Enter(element) => element,
+            rowan::WalkEvent::Leave(element) => {
+                if element.as_node().is_some() {
+                    depth -= 1;
+                }
+                continue;
+            }
+        };
+        let range = element.text_range();
+        let indent = "  ".repeat(depth);
+        let line = match &element {
+            NodeOrToken::Node(n) => format!(
+                "{indent}{:?}@{}..{}",
+                n.kind(),
+                u32::from(range.start()),
+                u32::from(range.end())
+            ),
+            NodeOrToken::Token(t) => format!(
+                "{indent}{:?}@{}..{} {:?}",
+                t.kind(),
+                u32::from(range.start()),
+                u32::from(range.end()),
+                t.text()
+            ),
+        };
+        out.push_str(&line);
+        out.push('\n');
+        if element.as_node().is_some() {
+            depth += 1;
+        }
+    }
+    out
+}
+
 fn write_node(node: &SyntaxNode, out: &mut String) {
     out.push('(');
     out.push_str(&format!("{:?}", node.kind()));

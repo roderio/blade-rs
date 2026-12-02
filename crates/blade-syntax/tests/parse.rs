@@ -51,6 +51,15 @@ fn round_trips_non_ascii_crlf_and_bom() {
 }
 
 #[test]
+fn debug_tree_is_indented() {
+    let root = parse("{{ $x }}").syntax();
+    assert_eq!(
+        blade_syntax::debug::tree(&root),
+        "ROOT@0..8\n  ECHO@0..8\n    ECHO_OPEN@0..2 \"{{\"\n    PHP@2..6 \" $x \"\n    ECHO_CLOSE@6..8 \"}}\"\n"
+    );
+}
+
+#[test]
 fn triple_echo_is_an_echo() {
     assert_eq!(tree("{{{ $x }}}"), r#"(ROOT (ECHO "{{{" " $x " "}}}"))"#);
     assert!(errors("{{{ $x }}}").is_empty());
