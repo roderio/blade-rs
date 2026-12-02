@@ -51,12 +51,25 @@ source.addEventListener("focus", () => { tabTrapped = true; });
 
 function update() {
   const text = source.value;
-  diagnostics = JSON.parse(lint(text));
+  try {
+    diagnostics = JSON.parse(lint(text));
+    treeView.textContent = tree(text);
+  } catch (error) {
+    // Pathological input (thousands of nested blocks) can exhaust the stack.
+    // Say so instead of leaving the previous results on screen.
+    diagnostics = [];
+    renderBackdrop();
+    renderGutter();
+    problemsList.replaceChildren();
+    count.textContent = "";
+    treeView.textContent = "";
+    summary.textContent = `Couldn't lint this template (${error.message}). It may be nested too deeply.`;
+    return;
+  }
   active = -1;
   renderBackdrop();
   renderGutter();
   renderProblems();
-  treeView.textContent = tree(text);
 }
 
 function renderBackdrop() {

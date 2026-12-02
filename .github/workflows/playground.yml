@@ -3,7 +3,7 @@ name: Playground
 on:
   push:
     branches: [main]
-    paths: ["crates/**", "playground/**", "xtask/**", "Cargo.lock"]
+    paths: ["crates/**", "playground/**", "xtask/**", "Cargo.lock", ".github/workflows/playground.yml"]
   workflow_dispatch:
 
 permissions:

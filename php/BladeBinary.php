@@ -67,8 +67,25 @@ final class BladeBinary
         if (!class_exists($versions) || !$versions::isInstalled(self::PACKAGE)) {
             return null;
         }
-        $version = ltrim((string) $versions::getPrettyVersion(self::PACKAGE), 'v');
-        return preg_match('/^\d+\.\d+\.\d+$/', $version) === 1 ? $version : null;
+        return self::normalizeVersion($versions::getPrettyVersion(self::PACKAGE));
+    }
+
+    /**
+     * A tag like `v0.1.0` or `v0.2.0-rc.1` without its `v`, or null for a branch
+     * (`dev-main`, `0.1.x-dev`), which has no release to download.
+     */
+    public static function normalizeVersion(?string $pretty): ?string
+    {
+        $version = ltrim((string) $pretty, 'v');
+        return preg_match('/^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/', $version) === 1 ? $version : null;
+    }
+
+    /** Writes $bytes to $path, or throws. */
+    public static function write(string $path, string $bytes): void
+    {
+        if (@file_put_contents($path, $bytes) !== strlen($bytes)) {
+            throw new RuntimeException("could not write {$path} (is the disk full?)");
+        }
     }
 
     /** Whether $file matches a `<sha256>  <name>` checksum line. */
@@ -101,7 +118,7 @@ final class BladeBinary
         self::makeDir($temp);
         try {
             $archive = $temp . DIRECTORY_SEPARATOR . $asset;
-            file_put_contents($archive, $fetch($url));
+            self::write($archive, $fetch($url));
             if (!self::verify($archive, $fetch("{$url}.sha256"))) {
                 throw new RuntimeException("checksum mismatch for {$url}; the download may be corrupt, so try again");
             }
@@ -114,7 +131,8 @@ final class BladeBinary
             }
             chmod($found, 0755);
             self::makeDir($finalDir);
-            if (!rename($found, $final) && !is_file($final)) {
+            // Another process may have finished first; its binary is just as good.
+            if (!@rename($found, $final) && !is_file($final)) {
                 throw new RuntimeException("could not move the binary into {$finalDir}");
             }
             return $final;
@@ -223,8 +241,11 @@ final class BladeBinary
 
     private static function makeDir(string $dir): void
     {
-        if (!is_dir($dir) && !mkdir($dir, 0777, true) && !is_dir($dir)) {
-            throw new RuntimeException("could not create {$dir}");
+        if (!is_dir($dir) && !@mkdir($dir, 0777, true) && !is_dir($dir)) {
+            throw new RuntimeException(
+                "could not create {$dir}. If vendor/ is read-only here, "
+                . 'set BLADE_BINARY to the path of a blade binary instead.'
+            );
         }
     }
 

@@ -182,5 +182,55 @@ test('dev_version_explains', function () {
     check(str_contains($message, 'BLADE_BINARY') && str_contains($message, 'tagged release'), "dev message: {$message}");
 });
 
+// With display_errors on (common in dev php.ini), PHP prints warnings to stdout,
+// which would corrupt `blade lint --format json`. Failures must be exceptions only.
+test('failures_print_nothing_and_suggest_blade_binary', function () {
+    $blocker = temp_dir() . '/not-a-dir';
+    file_put_contents($blocker, 'a file where the cache dir should be');
+    $old = ini_set('display_errors', '1');
+    ob_start();
+    $message = '';
+    try {
+        BladeBinary::install('0.1.0', 'x86_64-pc-windows-msvc', $blocker . '/cache', serve([]));
+    } catch (RuntimeException $e) {
+        $message = $e->getMessage();
+    }
+    $printed = ob_get_clean();
+    ini_set('display_errors', (string) $old);
+    check($printed === '', "nothing printed, got: {$printed}");
+    check(str_contains($message, 'BLADE_BINARY'), "read-only hint: {$message}");
+});
+
+test('write_failure_is_not_a_checksum_error', function () {
+    $threw = '';
+    try {
+        BladeBinary::write(temp_dir() . '/missing/dir/file.zip', 'bytes');
+    } catch (RuntimeException $e) {
+        $threw = $e->getMessage();
+    }
+    check(str_contains($threw, 'could not write'), "write error: {$threw}");
+});
+
+test('prerelease_versions_are_releases', function () {
+    check(BladeBinary::normalizeVersion('v0.1.0') === '0.1.0', 'plain tag');
+    check(BladeBinary::normalizeVersion('v0.2.0-rc.1') === '0.2.0-rc.1', 'prerelease tag');
+    check(BladeBinary::normalizeVersion('dev-main') === null, 'branch');
+    check(BladeBinary::normalizeVersion('0.1.x-dev') === null, 'branch alias');
+    check(BladeBinary::normalizeVersion(null) === null, 'unknown');
+});
+
+// Clean up every temp dir this run created.
+foreach (glob(sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'blade-test-*') ?: [] as $dir) {
+    $items = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::CHILD_FIRST
+    );
+    foreach ($items as $item) {
+        $item->isDir() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
+    }
+    @rmdir($dir);
+}
+check(glob(sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'blade-test-*') === [], 'temp dirs cleaned up');
+
 echo "\n{$passed} checks passed, {$failures} failed\n";
 exit($failures === 0 ? 0 : 1);

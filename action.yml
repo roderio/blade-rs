@@ -7,10 +7,14 @@ branding:
 
 inputs:
   version:
-    description: The blade-rs version to install, like "0.1.0", or "latest".
+    description: >-
+      The blade-rs version to install, like "0.1.0", or "latest". Pinning the
+      action ref does not pin this; set it to keep results stable.
     default: latest
   args:
-    description: Arguments for the blade command.
+    description: >-
+      Arguments for the blade command. They are split on spaces, so paths with
+      spaces need working-directory instead.
     default: lint --format github
   working-directory:
     description: The directory to run blade in.

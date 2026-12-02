@@ -15,7 +15,7 @@ vendor/bin/blade lint resources/views
 
 # npm
 npm install --save-dev blade-rs
-npx blade lint resources/views
+npx blade-rs lint resources/views
 
 # Homebrew
 brew install roderio/tap/blade-cli
@@ -68,10 +68,15 @@ It finds problems Blade only reveals when a page breaks: unclosed `@if`/`@foreac
 - uses: actions/checkout@v4
 - uses: roderio/blade-rs@v0.1.0
   with:
+    version: 0.1.0
     args: lint --format github resources/views
 ```
 
-Problems show up as annotations on the pull request. Inputs: `version` (default `latest`), `args` (default `lint --format github`) and `working-directory`.
+Problems show up as annotations on the pull request. Inputs:
+
+- `version`: the blade-rs release to install. It defaults to `latest`, so pinning the action (`@v0.1.0`) alone doesn't pin the linter; set `version` too if you want the same results until you upgrade.
+- `args`: the arguments for `blade`, default `lint --format github`. They're split on spaces, so a path containing spaces needs `working-directory` instead.
+- `working-directory`: where to run `blade`, default the repository root.
 
 ## `blade-syntax`
 

@@ -2,6 +2,14 @@
 
 All notable changes to this project are listed here. Versions follow [Semantic Versioning](https://semver.org/); until 1.0, a minor version bump may break the API.
 
+## Unreleased
+
+### Fixed
+
+- Composer launcher: warnings no longer leak into the output (which broke `--format json` on PHP installs with `display_errors` on), a failed disk write is no longer reported as a checksum mismatch, a read-only `vendor/` now suggests `BLADE_BINARY`, and pre-release tags like `v0.2.0-rc.1` are treated as releases.
+- Playground: input nested too deeply to lint now shows a message instead of silently keeping the previous results.
+- README: use `npx blade-rs`, which works whether or not the package is installed. The GitHub Action docs explain that `version` (not the action tag) pins the linter, and that `args` are split on spaces.
+
 ## 0.1.0
 
 The first release: a parser and a linter.

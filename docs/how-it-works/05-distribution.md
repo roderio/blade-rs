@@ -41,7 +41,7 @@ Its tests (`php php/tests/run.php`) use fake downloads for the failure cases and
 2. Add the install directory to `PATH`.
 3. Run `blade` with the `args` input (default `lint --format github`), so problems become annotations on the pull request.
 
-Inputs reach the scripts only through environment variables, never as `${{ inputs.* }}` inside a script, so an input can't inject shell code.
+`version` defaults to `latest` rather than the action's own tag, because `github.action_ref` isn't reliable inside composite actions; the README tells users to set `version` to pin it. Inputs reach the scripts only through environment variables, never as `${{ inputs.* }}` inside a script, so an input can't inject shell code.
 
 `action-test.yml` runs the action on all 3 OSes after each successful tag release: a clean template must pass and a broken one must fail. It follows the Release workflow rather than the `release` event, because events made with `GITHUB_TOKEN` (as `dist` uses) don't trigger other workflows. Release also runs, plan-only, on pull requests, so the test skips those runs.
 
