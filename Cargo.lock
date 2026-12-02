@@ -109,6 +109,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "blade-lint"
+version = "0.0.0"
+dependencies = [
+ "blade-syntax",
+]
+
+[[package]]
 name = "blade-syntax"
 version = "0.0.0"
 dependencies = [
