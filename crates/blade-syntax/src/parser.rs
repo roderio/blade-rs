@@ -74,17 +74,42 @@ struct Parser<'a> {
     offset: TextSize,
     builder: GreenNodeBuilder<'static>,
     errors: Vec<ParseError>,
-    /// Blocks that are open, innermost last. Each has an open `BLOCK` and `BODY` node.
+    /// Blocks, tags and quoted values that are open, innermost last.
     stack: Vec<Frame>,
     /// Custom conditionals inferred for this file (see `blocks::custom_conditionals`).
     custom: HashSet<String>,
 }
 
-struct Frame {
-    kind: BlockKind,
-    /// The opener as written, e.g. `@pushOnce`, and where it is.
-    name: String,
-    range: TextRange,
+enum Frame {
+    /// An open `BLOCK` and `BODY` node.
+    Block {
+        kind: BlockKind,
+        /// The opener as written, e.g. `@pushOnce`, and where it is.
+        name: String,
+        range: TextRange,
+    },
+    /// An open `TAG` or `END_TAG` node.
+    Tag {
+        /// `<div` or `</div`, as written.
+        name: String,
+        /// Where the `<` or `</` is.
+        range: TextRange,
+    },
+    /// An open `ATTR_VALUE` node, inside an open `ATTRIBUTE` if `in_attribute`.
+    Value {
+        in_attribute: bool,
+        quote: char,
+        /// Where the opening quote is.
+        range: TextRange,
+    },
+}
+
+impl Frame {
+    /// Tags and quoted values are boundaries: a block can't be continued or closed
+    /// from inside one that it doesn't contain.
+    fn is_boundary(&self) -> bool {
+        !matches!(self, Self::Block { .. })
+    }
 }
 
 enum BlockKind {
@@ -132,7 +157,110 @@ impl Parser<'_> {
                 self.builder.finish_node();
             }
             Some(DIRECTIVE_NAME) => self.directive_item(),
+            Some(TAG_OPEN) => self.open_tag(TAG),
+            Some(END_TAG_OPEN) => self.open_tag(END_TAG),
+            Some(TAG_CLOSE | TAG_SELF_CLOSE) => self.close_tag(),
+            Some(ATTR_NAME) => self.attribute(),
+            Some(QUOTE) => self.quote(),
             _ => self.bump(),
+        }
+    }
+
+    /// `<` or `</` and the tag name. The node stays open until `>` or `/>`.
+    fn open_tag(&mut self, node: SyntaxKind) {
+        let range = self.current_range();
+        let mut name = self.current_text().to_string();
+        self.builder.start_node(node.into());
+        self.bump();
+        if self.current() == Some(TAG_NAME) {
+            name.push_str(self.current_text());
+            self.bump();
+        }
+        self.stack.push(Frame::Tag { name, range });
+    }
+
+    /// `>` or `/>` ends the innermost tag. Blocks opened inside it are left unclosed.
+    fn close_tag(&mut self) {
+        let Some(i) = self
+            .stack
+            .iter()
+            .rposition(|f| matches!(f, Frame::Tag { .. }))
+        else {
+            self.bump();
+            return;
+        };
+        self.close_inner_frames(i);
+        self.stack.pop();
+        self.bump();
+        self.builder.finish_node(); // TAG or END_TAG
+    }
+
+    /// `name`, or `name = value` where the value is quoted, unquoted text or an echo.
+    fn attribute(&mut self) {
+        self.builder.start_node(ATTRIBUTE.into());
+        self.bump();
+        let ws = usize::from(self.current() == Some(WHITESPACE));
+        if self.nth(ws) != Some(EQ) {
+            self.builder.finish_node();
+            return;
+        }
+        self.eat(WHITESPACE);
+        self.bump(); // EQ
+        self.eat(WHITESPACE);
+        match self.current() {
+            Some(QUOTE) => {
+                // ATTRIBUTE stays open until the value's closing quote.
+                self.open_value(true);
+                return;
+            }
+            Some(TEXT) => self.bump(),
+            Some(ECHO_OPEN | RAW_ECHO_OPEN) => self.item(),
+            _ => {}
+        }
+        self.builder.finish_node();
+    }
+
+    /// A quote closes the innermost open value, or opens a value with no attribute
+    /// name before it (as in `{{ $name }}="x"`).
+    fn quote(&mut self) {
+        let open_value = self
+            .stack
+            .iter()
+            .rposition(Frame::is_boundary)
+            .and_then(|i| match self.stack[i] {
+                Frame::Value { in_attribute, .. } => Some((i, in_attribute)),
+                _ => None,
+            });
+        if let Some((i, in_attribute)) = open_value {
+            self.close_inner_frames(i);
+            self.stack.pop();
+            self.bump();
+            self.builder.finish_node(); // ATTR_VALUE
+            if in_attribute {
+                self.builder.finish_node(); // ATTRIBUTE
+            }
+        } else {
+            self.open_value(false);
+        }
+    }
+
+    fn open_value(&mut self, in_attribute: bool) {
+        let range = self.current_range();
+        let quote = self.current_text().chars().next().unwrap_or('"');
+        self.builder.start_node(ATTR_VALUE.into());
+        self.bump();
+        self.stack.push(Frame::Value {
+            in_attribute,
+            quote,
+            range,
+        });
+    }
+
+    /// Closes, with errors, every frame above stack index `i`.
+    fn close_inner_frames(&mut self, i: usize) {
+        while self.stack.len() > i + 1 {
+            let inner = self.stack.pop().expect("checked length");
+            self.close_unfinished(inner);
         }
     }
 
@@ -160,18 +288,26 @@ impl Parser<'_> {
     /// A directive that may open, continue or close a block.
     fn block_directive(&mut self) {
         let name = self.current_text()[1..].to_ascii_lowercase();
+        // Blocks outside the innermost tag or value can't be closed from in here.
+        let reachable = self
+            .stack
+            .iter()
+            .rposition(Frame::is_boundary)
+            .map_or(0, |i| i + 1);
         if let Some(kind) = self.opener(&name) {
             self.open_block(kind);
-        } else if self
-            .stack
-            .last()
-            .is_some_and(|f| f.kind.accepts_middle(&name))
-        {
+        } else if matches!(
+            self.stack.last(),
+            Some(Frame::Block { kind, .. }) if kind.accepts_middle(&name)
+        ) {
             self.builder.finish_node(); // BODY
             self.directive();
             self.builder.start_node(BODY.into());
-        } else if let Some(i) = self.stack.iter().rposition(|f| f.kind.accepts_close(&name)) {
-            self.close_block(i);
+        } else if let Some(i) = self.stack[reachable..]
+            .iter()
+            .rposition(|f| matches!(f, Frame::Block { kind, .. } if kind.accepts_close(&name)))
+        {
+            self.close_block(reachable + i);
         } else {
             let range = self.current_range();
             let text = self.current_text().to_string();
@@ -208,7 +344,7 @@ impl Parser<'_> {
     }
 
     fn open_block(&mut self, kind: BlockKind) {
-        let frame = Frame {
+        let frame = Frame::Block {
             kind,
             name: self.current_text().to_string(),
             range: self.current_range(),
@@ -222,24 +358,41 @@ impl Parser<'_> {
     /// Closes the block at stack index `i` with the closer at the cursor. Blocks opened
     /// inside it are left unclosed and reported.
     fn close_block(&mut self, i: usize) {
-        while self.stack.len() > i + 1 {
-            let inner = self.stack.pop().expect("checked length");
-            self.close_unfinished(inner);
-        }
+        self.close_inner_frames(i);
         self.stack.pop();
         self.builder.finish_node(); // BODY
         self.directive();
         self.builder.finish_node(); // BLOCK
     }
 
+    /// Finishes the nodes of a frame that never got its closer, and reports it.
     fn close_unfinished(&mut self, frame: Frame) {
-        self.builder.finish_node(); // BODY
-        self.builder.finish_node(); // BLOCK
-        let closer = frame.kind.first_closer();
-        self.error(
-            &format!("unclosed {}: expected @{closer}", frame.name),
-            frame.range,
-        );
+        match frame {
+            Frame::Block { kind, name, range } => {
+                self.builder.finish_node(); // BODY
+                self.builder.finish_node(); // BLOCK
+                let closer = kind.first_closer();
+                self.error(&format!("unclosed {name}: expected @{closer}"), range);
+            }
+            Frame::Tag { name, range } => {
+                self.builder.finish_node(); // TAG or END_TAG
+                self.error(&format!("unclosed tag {name}>: expected >"), range);
+            }
+            Frame::Value {
+                in_attribute,
+                quote,
+                range,
+            } => {
+                self.builder.finish_node(); // ATTR_VALUE
+                if in_attribute {
+                    self.builder.finish_node(); // ATTRIBUTE
+                }
+                self.error(
+                    &format!("unclosed attribute value: expected {quote}"),
+                    range,
+                );
+            }
+        }
     }
 
     /// `@php` without arguments is the block form. The lexer then follows it with the
@@ -305,7 +458,12 @@ impl Parser<'_> {
     }
 
     fn current(&self) -> Option<SyntaxKind> {
-        self.tokens.get(self.pos).map(|(kind, _)| *kind)
+        self.nth(0)
+    }
+
+    /// The kind of the token `n` places after the cursor.
+    fn nth(&self, n: usize) -> Option<SyntaxKind> {
+        self.tokens.get(self.pos + n).map(|(kind, _)| *kind)
     }
 
     fn current_text(&self) -> &str {
