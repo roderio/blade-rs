@@ -241,6 +241,11 @@ impl<'a> Lexer<'a> {
             return true;
         }
         let name = &rest[1..1 + name_len];
+        let known = is_known_directive(&name.to_ascii_lowercase());
+        if self.mode == Mode::Tag && !known {
+            // Inside a tag, an unknown `@word` is an Alpine attribute like `@click.outside`.
+            return false;
+        }
         self.emit(SyntaxKind::DIRECTIVE_NAME, 1 + name_len);
         // Blade extracts these raw blocks with case-sensitive regexes before compiling
         // anything else, so their bodies are never treated as Blade.
@@ -251,7 +256,7 @@ impl<'a> Lexer<'a> {
             // with a later `@endphp`; we treat it as a plain directive instead.
             self.raw_body("@endphp", SyntaxKind::PHP);
         } else {
-            self.directive_args(is_known_directive(&name.to_ascii_lowercase()));
+            self.directive_args(known);
         }
         true
     }
@@ -781,6 +786,76 @@ mod tests {
                 (TAG_NAME, "div"),
                 (WHITESPACE, " "),
                 (ATTR_NAME, "'x'"),
+                (TAG_CLOSE, ">")
+            ]
+        );
+    }
+
+    fn kinds_of(tokens: &[(SyntaxKind, &'static str)], kind: SyntaxKind) -> Vec<&'static str> {
+        tokens
+            .iter()
+            .filter(|(k, _)| *k == kind)
+            .map(|(_, s)| *s)
+            .collect()
+    }
+
+    #[test]
+    fn alpine_and_livewire_attributes() {
+        let tokens = toks(
+            r#"<div @click.outside="open = false" x-on:keyup.enter="go()" :class="{ 'a': b }" wire:model.live="q" x-data="{ open: @js($o) }">"#,
+        );
+        assert_eq!(
+            kinds_of(&tokens, ATTR_NAME),
+            [
+                "@click.outside",
+                "x-on:keyup.enter",
+                ":class",
+                "wire:model.live",
+                "x-data"
+            ]
+        );
+        assert!(tokens.contains(&(DIRECTIVE_NAME, "@js")), "{tokens:?}");
+        assert!(tokens.contains(&(DIRECTIVE_ARGS, "($o)")), "{tokens:?}");
+    }
+
+    #[test]
+    fn known_directives_in_tags() {
+        assert_eq!(
+            toks("<input @checked($x) @disabled($y)>"),
+            [
+                (TAG_OPEN, "<"),
+                (TAG_NAME, "input"),
+                (WHITESPACE, " "),
+                (DIRECTIVE_NAME, "@checked"),
+                (DIRECTIVE_ARGS, "($x)"),
+                (WHITESPACE, " "),
+                (DIRECTIVE_NAME, "@disabled"),
+                (DIRECTIVE_ARGS, "($y)"),
+                (TAG_CLOSE, ">")
+            ]
+        );
+    }
+
+    #[test]
+    fn gt_inside_blade_in_tag() {
+        let tokens = toks("<div {{ $a > 1 ? 'x' : '' }} @if($n > 1) b @endif>");
+        assert_eq!(kinds_of(&tokens, TAG_CLOSE), [">"]);
+        assert_eq!(tokens.last(), Some(&(TAG_CLOSE, ">")));
+    }
+
+    #[test]
+    fn echo_as_attribute_value() {
+        assert_eq!(
+            toks("<input value={{ $v }}>"),
+            [
+                (TAG_OPEN, "<"),
+                (TAG_NAME, "input"),
+                (WHITESPACE, " "),
+                (ATTR_NAME, "value"),
+                (EQ, "="),
+                (ECHO_OPEN, "{{"),
+                (PHP, " $v "),
+                (ECHO_CLOSE, "}}"),
                 (TAG_CLOSE, ">")
             ]
         );
