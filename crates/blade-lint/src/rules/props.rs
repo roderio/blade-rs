@@ -4,8 +4,9 @@ use blade_syntax::SyntaxKind::DIRECTIVE;
 
 use super::{Ctx, Finding, directive_name};
 
-/// Each `@props` filters the component's attributes again, so a second one can't see
-/// the props the first one took. One `@props` with every prop is what's meant.
+/// Each `@props` takes its own names out of `$attributes`, so two of them work, but
+/// a prop listed in both only gets its value from the first, and the component's
+/// interface is split across places. One `@props` with every prop is what's meant.
 pub(crate) fn duplicate(ctx: &Ctx, out: &mut Vec<Finding>) {
     let mut first_line = None;
     for directive in ctx.nodes(DIRECTIVE) {

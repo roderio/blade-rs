@@ -45,6 +45,16 @@ Open a **Lint rule** issue first, before writing code. Include:
 
 New lint rules are a great first contribution. Look for issues labelled `good first issue`.
 
+## Adding a lint rule
+
+1. Write the check in a module under [crates/blade-lint/src/rules/](crates/blade-lint/src/rules/): a `fn(&Ctx, &mut Vec<Finding>)`. Look at `echo.rs` for a small example.
+2. Add a `Rule` entry to `RULES` in [rules/mod.rs](crates/blade-lint/src/rules/mod.rs), with an id, a default severity and a one-line summary. Use `Error` only for things that are always a bug.
+3. Add a test to [crates/blade-lint/tests/rules.rs](crates/blade-lint/tests/rules.rs) showing what it flags and the look-alikes it leaves alone.
+4. Document it in [docs/lint-rules.md](docs/lint-rules.md) with a bad and a good example.
+5. Fetch the corpus (`cargo xtask corpus`) and run `cargo test -p blade-lint --test corpus -- --nocapture`. Read what the rule reports on real projects. A false positive there is a bug in the rule.
+
+[docs/how-it-works/04-linter.md](docs/how-it-works/04-linter.md) explains how rules are run.
+
 ## Pull requests
 
 - Every PR needs tests. Bug fixes need a test that fails without the fix.
