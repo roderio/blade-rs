@@ -40,7 +40,12 @@ struct LintArgs {
 
 #[derive(Clone, Copy, ValueEnum)]
 enum Format {
+    /// Findings with source snippets, and a summary.
     Human,
+    /// One JSON object, for other tools.
+    Json,
+    /// GitHub Actions annotations.
+    Github,
 }
 
 fn main() -> ExitCode {
@@ -88,6 +93,8 @@ fn lint(args: &LintArgs) -> ExitCode {
     let mut out = io::stdout().lock();
     let written = match args.format {
         Format::Human => output::human(&reports, &mut out),
+        Format::Json => output::json(&reports, &mut out),
+        Format::Github => output::github(&reports, &mut out),
     };
     if written.and_then(|()| out.flush()).is_err() {
         return ExitCode::from(2);

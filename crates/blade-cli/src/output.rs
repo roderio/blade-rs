@@ -60,16 +60,90 @@ pub fn human(reports: &[Report], out: &mut impl Write) -> io::Result<()> {
     writeln!(out, "{}", summary(reports))
 }
 
+/// For tools: one JSON object on one line.
+///
+/// `{"diagnostics":[{"path","rule","severity","message","line","column","end_line",
+/// "end_column"}],"summary":{"files","errors","warnings"}}`
+pub fn json(reports: &[Report], out: &mut impl Write) -> io::Result<()> {
+    let mut diagnostics = Vec::new();
+    for report in reports {
+        let index = LineIndex::new(&report.text);
+        for d in &report.diagnostics {
+            let (line, column) = index.line_col(&report.text, d.range.start());
+            let (end_line, end_column) = index.line_col(&report.text, d.range.end());
+            diagnostics.push(serde_json::json!({
+                "path": report.path,
+                "rule": d.rule,
+                "severity": d.severity.to_string(),
+                "message": d.message,
+                "line": line,
+                "column": column,
+                "end_line": end_line,
+                "end_column": end_column,
+            }));
+        }
+    }
+    let value = serde_json::json!({
+        "diagnostics": diagnostics,
+        "summary": {
+            "files": reports.len(),
+            "errors": count(reports, Severity::Error),
+            "warnings": count(reports, Severity::Warning),
+        },
+    });
+    writeln!(out, "{value}")
+}
+
+/// For GitHub Actions: workflow commands that show up as annotations on the PR diff.
+/// <https://docs.github.com/actions/reference/workflow-commands-for-github-actions>
+pub fn github(reports: &[Report], out: &mut impl Write) -> io::Result<()> {
+    for report in reports {
+        let index = LineIndex::new(&report.text);
+        for d in &report.diagnostics {
+            let (line, col) = index.line_col(&report.text, d.range.start());
+            let (end_line, end_col) = index.line_col(&report.text, d.range.end());
+            let command = match d.severity {
+                Severity::Error => "error",
+                Severity::Warning => "warning",
+            };
+            writeln!(
+                out,
+                "::{command} file={},line={line},col={col},endLine={end_line},endColumn={end_col},title={}::{}",
+                escape_property(&report.path),
+                escape_property(&format!("blade lint ({})", d.rule)),
+                escape_data(&d.message),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Escapes a workflow command's message.
+fn escape_data(s: &str) -> String {
+    s.replace('%', "%25")
+        .replace('\r', "%0D")
+        .replace('\n', "%0A")
+}
+
+/// Escapes a workflow command's property value, where `:` and `,` are separators.
+fn escape_property(s: &str) -> String {
+    escape_data(s).replace(':', "%3A").replace(',', "%2C")
+}
+
+fn count(reports: &[Report], severity: Severity) -> usize {
+    reports
+        .iter()
+        .flat_map(|r| &r.diagnostics)
+        .filter(|d| d.severity == severity)
+        .count()
+}
+
 /// `2 errors and 1 warning in 3 files`, or `no problems in 3 files`.
 fn summary(reports: &[Report]) -> String {
-    let count = |severity| {
-        reports
-            .iter()
-            .flat_map(|r| &r.diagnostics)
-            .filter(|d| d.severity == severity)
-            .count()
-    };
-    let (errors, warnings) = (count(Severity::Error), count(Severity::Warning));
+    let (errors, warnings) = (
+        count(reports, Severity::Error),
+        count(reports, Severity::Warning),
+    );
     let files = plural(reports.len(), "file");
     let mut found = Vec::new();
     if errors > 0 {
@@ -90,5 +164,16 @@ fn plural(n: usize, word: &str) -> String {
         format!("1 {word}")
     } else {
         format!("{n} {word}s")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn github_escapes() {
+        assert_eq!(escape_property("a:b,c%"), "a%3Ab%2Cc%25");
+        assert_eq!(escape_data("x\ny%\r"), "x%0Ay%25%0D");
     }
 }

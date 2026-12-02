@@ -18,6 +18,7 @@ clap = { version = "4", features = ["derive"] }
 # 0.4.30 uses let-chains (Rust 1.88) without declaring a rust-version; MSRV is 1.85.
 ignore = ">=0.4.23, <0.4.30"
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 toml = "0.8"
 
 [dev-dependencies]

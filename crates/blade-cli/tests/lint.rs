@@ -120,3 +120,34 @@ fn bad_config_is_exit_2() {
         assert!(err.contains(name), "{name} not in: {err}");
     }
 }
+
+#[test]
+fn json_output() {
+    let dir = tree(&[("a.blade.php", "@if($a)\n")]);
+    let (code, out, _) = lint(dir.path(), &["--format", "json"]);
+    assert_eq!(code, 1);
+    let json: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let d = &json["diagnostics"][0];
+    assert_eq!(d["path"], "a.blade.php");
+    assert_eq!(d["rule"], "syntax");
+    assert_eq!(d["severity"], "error");
+    assert_eq!(d["message"], "unclosed @if: expected @endif");
+    assert_eq!(d["line"], 1);
+    assert_eq!(d["column"], 1);
+    assert_eq!(d["end_line"], 1);
+    assert_eq!(d["end_column"], 4);
+    assert_eq!(json["summary"]["files"], 1);
+    assert_eq!(json["summary"]["errors"], 1);
+    assert_eq!(json["summary"]["warnings"], 0);
+}
+
+#[test]
+fn github_output() {
+    let dir = tree(&[("a.blade.php", "@if($a)\n")]);
+    let (code, out, _) = lint(dir.path(), &["--format", "github"]);
+    assert_eq!(code, 1);
+    assert_eq!(
+        out,
+        "::error file=a.blade.php,line=1,col=1,endLine=1,endColumn=4,title=blade lint (syntax)::unclosed @if: expected @endif\n"
+    );
+}
