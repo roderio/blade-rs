@@ -16,7 +16,7 @@ Also:
 - The `roderio/homebrew-tap` repository exists.
 - GitHub Pages is set to "GitHub Actions" (for the playground).
 - Packagist has `roderio/blade-rs`, with its GitHub hook, so new tags show up by themselves.
-- You've run `cargo login` once with a crates.io token.
+- You've run `cargo login` with a crates.io token that has both the **publish-new** and **publish-update** scopes (publish-new alone only covers a crate's first release). Your crates.io account needs a verified email.
 
 ## Each release
 
@@ -35,7 +35,7 @@ Also:
    git tag vX.Y.Z
    git push origin main vX.Y.Z
    ```
-5. **Watch the Release workflow.** It builds the 6 targets, creates the GitHub Release with archives, checksums and installers, publishes `blade-rs` to npm, and pushes `blade-cli.rb` to the tap. When it succeeds, the **Action** workflow tests `action.yml` against the new release on Linux, macOS and Windows.
+5. **Watch the Release workflow.** It builds the 6 targets, creates the GitHub Release with archives, checksums and installers, publishes `blade-rs` to npm, and pushes `blade-cli.rb` to the tap. npm *stages* the publish: approve it with 2FA in the **Staged Packages** tab on npmjs.com, or it never goes public. When the workflow succeeds, the **Action** workflow tests `action.yml` against the new release on Linux, macOS and Windows.
 6. **crates.io**, in dependency order:
    ```console
    cargo publish -p blade-syntax
