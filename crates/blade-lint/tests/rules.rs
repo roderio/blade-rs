@@ -51,3 +51,37 @@ fn duplicate_props() {
     );
     assert!(ids("@props(['a'])").is_empty());
 }
+
+#[test]
+fn form_method() {
+    for t in [r#"<form method="PUT">"#, "<form method=delete>"] {
+        assert_eq!(ids(t), ["form-method"], "{t}");
+    }
+    let message = &run(r#"<form method="put">"#)[0].message;
+    assert!(message.contains("@method('PUT')"), "{message}");
+}
+
+#[test]
+fn form_csrf() {
+    assert_eq!(ids(r#"<form method="post"></form>"#), ["form-csrf"]);
+    for token in [
+        "@csrf",
+        "{{ csrf_field() }}",
+        r#"<input name="_token" value="{{ csrf_token() }}">"#,
+    ] {
+        let t = format!("<form method=\"POST\">\n{token}\n</form>");
+        assert!(ids(&t).is_empty(), "{t}");
+    }
+}
+
+#[test]
+fn form_rules_ignore_dynamic_and_get() {
+    for t in [
+        r#"<form method="{{ $m }}">"#,
+        "<form>",
+        r#"<form method="get">"#,
+        r#"<x-form method="put">"#,
+    ] {
+        assert!(ids(t).is_empty(), "{t}: {:?}", ids(t));
+    }
+}

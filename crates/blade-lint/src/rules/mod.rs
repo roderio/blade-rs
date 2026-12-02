@@ -4,6 +4,7 @@
 //! `RULES`, and add tests to `tests/rules.rs`.
 
 mod echo;
+mod forms;
 mod props;
 mod syntax;
 
@@ -51,6 +52,50 @@ impl Ctx<'_> {
     }
 }
 
+/// The name of a `TAG` or `END_TAG` node as written, e.g. `form`.
+pub(crate) fn tag_name(tag: &SyntaxNode) -> Option<String> {
+    tag.children_with_tokens()
+        .find(|c| c.kind() == SyntaxKind::TAG_NAME)
+        .and_then(|c| c.into_token())
+        .map(|t| t.text().to_string())
+}
+
+/// The `ATTRIBUTE` named `name` (any case) directly in `tag`, and its value: `None`
+/// when the value is missing or contains Blade, so it isn't known until runtime;
+/// otherwise the static text, without quotes.
+pub(crate) fn attribute_value(
+    tag: &SyntaxNode,
+    name: &str,
+) -> Option<(SyntaxNode, Option<String>)> {
+    let attribute = tag.children().find(|a| {
+        a.kind() == SyntaxKind::ATTRIBUTE
+            && a.first_token().is_some_and(|t| {
+                t.kind() == SyntaxKind::ATTR_NAME && t.text().eq_ignore_ascii_case(name)
+            })
+    })?;
+    let mut value = None;
+    for child in attribute.children_with_tokens() {
+        match child.kind() {
+            // Unquoted.
+            SyntaxKind::TEXT => value = child.as_token().map(|t| t.text().to_string()),
+            SyntaxKind::ATTR_VALUE => {
+                let node = child.as_node()?;
+                let mut text = String::new();
+                for part in node.children_with_tokens() {
+                    match part.kind() {
+                        SyntaxKind::QUOTE => {}
+                        SyntaxKind::TEXT => text.push_str(part.as_token()?.text()),
+                        _ => return Some((attribute, None)),
+                    }
+                }
+                value = Some(text);
+            }
+            _ => {}
+        }
+    }
+    Some((attribute, value))
+}
+
 /// The lowercase name of a `DIRECTIVE` node, with its `@`, e.g. `@props`.
 pub(crate) fn directive_name(directive: &SyntaxNode) -> Option<String> {
     directive
@@ -89,6 +134,22 @@ pub(crate) static RULES: &[Rule] = &[
             summary: "{!! !!} prints unescaped HTML, an XSS risk",
         },
         check: echo::raw,
+    },
+    Rule {
+        info: RuleInfo {
+            id: "form-method",
+            default: Severity::Error,
+            summary: "<form method=\"put|patch|delete\">, which browsers send as GET",
+        },
+        check: forms::method,
+    },
+    Rule {
+        info: RuleInfo {
+            id: "form-csrf",
+            default: Severity::Warning,
+            summary: "A POST form in a file with no CSRF token",
+        },
+        check: forms::csrf,
     },
     Rule {
         info: RuleInfo {
