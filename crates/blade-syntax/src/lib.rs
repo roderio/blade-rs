@@ -7,6 +7,7 @@
 //! assert_eq!(parse.syntax().to_string(), "@if($user) Hi {{ $user->name }} @endif");
 //! ```
 
+mod blocks;
 pub mod debug;
 mod kind;
 mod lexer;

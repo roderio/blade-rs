@@ -1,9 +1,12 @@
 //! Builds a lossless rowan tree from the lexer's tokens.
 
+use std::collections::HashSet;
+
 use rowan::{GreenNode, GreenNodeBuilder, TextRange, TextSize};
 
 use crate::SyntaxKind::{self, *};
 use crate::SyntaxNode;
+use crate::blocks::{BlockSpec, block_for_opener, custom_conditionals, is_builtin_closer};
 use crate::lexer::lex;
 
 /// The result of parsing: a syntax tree that always reproduces the input exactly,
@@ -33,16 +36,27 @@ pub struct ParseError {
 
 /// Parses Blade source. Never fails: problems are reported in [`Parse::errors`].
 pub fn parse(text: &str) -> Parse {
+    let tokens = lex(text);
+    let names: HashSet<String> = tokens
+        .iter()
+        .filter(|(kind, _)| *kind == DIRECTIVE_NAME)
+        .map(|(_, text)| text[1..].to_ascii_lowercase())
+        .collect();
     let mut p = Parser {
-        tokens: lex(text),
+        tokens,
         pos: 0,
         offset: TextSize::from(0),
         builder: GreenNodeBuilder::new(),
         errors: Vec::new(),
+        stack: Vec::new(),
+        custom: custom_conditionals(&names),
     };
     p.builder.start_node(ROOT.into());
     while !p.at_end() {
         p.item();
+    }
+    while let Some(frame) = p.stack.pop() {
+        p.close_unfinished(frame);
     }
     p.builder.finish_node();
     Parse {
@@ -58,6 +72,46 @@ struct Parser<'a> {
     offset: TextSize,
     builder: GreenNodeBuilder<'static>,
     errors: Vec<ParseError>,
+    /// Blocks that are open, innermost last. Each has an open `BLOCK` and `BODY` node.
+    stack: Vec<Frame>,
+    /// Custom conditionals inferred for this file (see `blocks::custom_conditionals`).
+    custom: HashSet<String>,
+}
+
+struct Frame {
+    kind: BlockKind,
+    /// The opener as written, e.g. `@pushOnce`, and where it is.
+    name: String,
+    range: TextRange,
+}
+
+enum BlockKind {
+    Builtin(&'static BlockSpec),
+    /// A `Blade::if` conditional named `X`: `@X` / `@unlessX`, `@elseX`, `@endX`.
+    Custom(String),
+}
+
+impl BlockKind {
+    fn accepts_middle(&self, name: &str) -> bool {
+        match self {
+            Self::Builtin(spec) => spec.middle.contains(&name),
+            Self::Custom(x) => name == "else" || name.strip_prefix("else") == Some(x),
+        }
+    }
+
+    fn accepts_close(&self, name: &str) -> bool {
+        match self {
+            Self::Builtin(spec) => spec.close.contains(&name),
+            Self::Custom(x) => name.strip_prefix("end") == Some(x),
+        }
+    }
+
+    fn first_closer(&self) -> String {
+        match self {
+            Self::Builtin(spec) => spec.close[0].to_string(),
+            Self::Custom(x) => format!("end{x}"),
+        }
+    }
 }
 
 impl Parser<'_> {
@@ -97,8 +151,93 @@ impl Parser<'_> {
             // The lexer only gives these names a raw body when spelled exactly like this.
             "@verbatim" => self.raw_block(VERBATIM, TEXT, "@endverbatim"),
             "@php" if self.is_php_block() => self.raw_block(PHP_BLOCK, PHP, "@endphp"),
-            _ => self.directive(),
+            _ => self.block_directive(),
         }
+    }
+
+    /// A directive that may open, continue or close a block.
+    fn block_directive(&mut self) {
+        let name = self.current_text()[1..].to_ascii_lowercase();
+        if let Some(kind) = self.opener(&name) {
+            self.open_block(kind);
+        } else if self
+            .stack
+            .last()
+            .is_some_and(|f| f.kind.accepts_middle(&name))
+        {
+            self.builder.finish_node(); // BODY
+            self.directive();
+            self.builder.start_node(BODY.into());
+        } else if let Some(i) = self.stack.iter().rposition(|f| f.kind.accepts_close(&name)) {
+            self.close_block(i);
+        } else {
+            let range = self.current_range();
+            let text = self.current_text().to_string();
+            self.directive();
+            let custom_closer = name
+                .strip_prefix("end")
+                .is_some_and(|x| self.custom.contains(x));
+            if is_builtin_closer(&name) || custom_closer {
+                self.error(&format!("{text} without a matching opener"), range);
+            }
+        }
+    }
+
+    fn opener(&self, name: &str) -> Option<BlockKind> {
+        if let Some(spec) = block_for_opener(name, self.lookahead_args()) {
+            return Some(BlockKind::Builtin(spec));
+        }
+        let custom = name.strip_prefix("unless").unwrap_or(name);
+        self.custom
+            .contains(custom)
+            .then(|| BlockKind::Custom(custom.to_string()))
+    }
+
+    /// The `DIRECTIVE_ARGS` text belonging to the directive name at the cursor.
+    fn lookahead_args(&self) -> Option<&str> {
+        let mut i = self.pos + 1;
+        if matches!(self.tokens.get(i), Some((WHITESPACE, _))) {
+            i += 1;
+        }
+        match self.tokens.get(i) {
+            Some((DIRECTIVE_ARGS, text)) => Some(text),
+            _ => None,
+        }
+    }
+
+    fn open_block(&mut self, kind: BlockKind) {
+        let frame = Frame {
+            kind,
+            name: self.current_text().to_string(),
+            range: self.current_range(),
+        };
+        self.builder.start_node(BLOCK.into());
+        self.directive();
+        self.builder.start_node(BODY.into());
+        self.stack.push(frame);
+    }
+
+    /// Closes the block at stack index `i` with the closer at the cursor. Blocks opened
+    /// inside it are left unclosed and reported.
+    fn close_block(&mut self, i: usize) {
+        while self.stack.len() > i + 1 {
+            let inner = self.stack.pop().expect("checked length");
+            self.close_unfinished(inner);
+        }
+        self.stack.pop();
+        self.builder.finish_node(); // BODY
+        self.directive();
+        self.builder.finish_node(); // BLOCK
+    }
+
+    fn close_unfinished(&mut self, frame: Frame) {
+        self.builder.finish_node(); // BODY
+        self.builder.finish_node(); // BLOCK
+        let closer = frame.kind.first_closer();
+        self.error(
+            &format!("unclosed {}: expected @{closer}", frame.name),
+            frame.range,
+        );
     }
 
     /// `@php` without arguments is the block form. The lexer then follows it with the

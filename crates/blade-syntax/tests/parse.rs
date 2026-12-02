@@ -41,7 +41,7 @@ fn reports_unclosed_echo() {
 
 #[test]
 fn reports_unclosed_args() {
-    assert_eq!(errors("@if($a"), ["unclosed ( in directive arguments"]);
+    assert_eq!(errors("@include($a"), ["unclosed ( in directive arguments"]);
 }
 
 #[test]
