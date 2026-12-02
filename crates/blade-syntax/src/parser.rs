@@ -168,6 +168,11 @@ impl Parser<'_> {
 
     /// `<` or `</` and the tag name. The node stays open until `>` or `/>`.
     fn open_tag(&mut self, node: SyntaxKind) {
+        // A tag that starts before the previous one's `>` leaves that one unfinished.
+        if matches!(self.stack.last(), Some(Frame::Tag { .. })) {
+            let tag = self.stack.pop().expect("checked last");
+            self.close_unfinished(tag);
+        }
         let range = self.current_range();
         let mut name = self.current_text().to_string();
         self.builder.start_node(node.into());
@@ -256,6 +261,18 @@ impl Parser<'_> {
         });
     }
 
+    /// Before a middle or closer applies to the block at stack index `i`: tags opened
+    /// inside it end here as partial `TAG` nodes, with no error, since the rest of the
+    /// tag follows the block. Blocks opened inside it are reported as unclosed.
+    fn close_split_tags(&mut self, i: usize) {
+        while self.stack.len() > i + 1 {
+            match self.stack.pop().expect("checked length") {
+                Frame::Tag { .. } => self.builder.finish_node(), // TAG or END_TAG
+                inner => self.close_unfinished(inner),
+            }
+        }
+    }
+
     /// Closes, with errors, every frame above stack index `i`.
     fn close_inner_frames(&mut self, i: usize) {
         while self.stack.len() > i + 1 {
@@ -288,18 +305,24 @@ impl Parser<'_> {
     /// A directive that may open, continue or close a block.
     fn block_directive(&mut self) {
         let name = self.current_text()[1..].to_ascii_lowercase();
-        // Blocks outside the innermost tag or value can't be closed from in here.
+        // A block can be continued or closed from inside tags it opened (Blade splits
+        // tags across branches), but not from inside a quoted value: the value's node
+        // would have to end in the middle of the block.
         let reachable = self
             .stack
             .iter()
-            .rposition(Frame::is_boundary)
+            .rposition(|f| matches!(f, Frame::Value { .. }))
             .map_or(0, |i| i + 1);
+        let innermost_block = self.stack[reachable..]
+            .iter()
+            .rposition(|f| matches!(f, Frame::Block { .. }))
+            .map(|i| reachable + i);
         if let Some(kind) = self.opener(&name) {
             self.open_block(kind);
-        } else if matches!(
-            self.stack.last(),
-            Some(Frame::Block { kind, .. }) if kind.accepts_middle(&name)
+        } else if let Some(i) = innermost_block.filter(
+            |&i| matches!(&self.stack[i], Frame::Block { kind, .. } if kind.accepts_middle(&name)),
         ) {
+            self.close_split_tags(i);
             self.builder.finish_node(); // BODY
             self.directive();
             self.builder.start_node(BODY.into());
@@ -307,6 +330,7 @@ impl Parser<'_> {
             .iter()
             .rposition(|f| matches!(f, Frame::Block { kind, .. } if kind.accepts_close(&name)))
         {
+            self.close_split_tags(reachable + i);
             self.close_block(reachable + i);
         } else {
             let range = self.current_range();

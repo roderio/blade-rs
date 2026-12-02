@@ -185,6 +185,10 @@ impl<'a> Lexer<'a> {
         } else if self.after_eq() {
             let len = self.run_len(|b| b.is_ascii_whitespace() || b == b'>');
             self.emit(SyntaxKind::TEXT, len);
+        } else if starts_tag(rest.as_bytes()) {
+            // A new tag before this one's `>`. In Blade this is usually a tag split
+            // across branches: `@if($a) <a href="x" @else <span @endif class="c">`.
+            self.text();
         } else {
             let len = self.run_len(|b| b.is_ascii_whitespace() || matches!(b, b'=' | b'>'));
             self.emit(SyntaxKind::ATTR_NAME, len);
@@ -434,6 +438,15 @@ fn unknown_args_len(s: &str) -> Option<usize> {
         }
     }
     None
+}
+
+/// Whether `bytes` starts with `<` or `</` followed by an ASCII letter.
+fn starts_tag(bytes: &[u8]) -> bool {
+    let name = bytes
+        .strip_prefix(b"</")
+        .or_else(|| bytes.strip_prefix(b"<"));
+    name.and_then(|n| n.first())
+        .is_some_and(u8::is_ascii_alphabetic)
 }
 
 /// Whether `rest` starts with the end tag of raw-text element `name`: `</name`

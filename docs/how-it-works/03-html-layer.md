@@ -88,20 +88,33 @@ Step 2 kept a stack of open blocks. That stack now holds three kinds of frame:
 - **Tag**: from `<` or `</` until `>` or `/>`.
 - **Value**: a quoted attribute value, until its closing quote.
 
-Tags and values are **boundaries**. A block that opens inside a tag must also close inside it, and a closer inside a tag can't reach a block opened outside:
+Blade can split a tag across branches. Each branch writes a different start, and the shared rest comes after `@endif`:
 
 ```blade
-<div @if ($a) class="x" @endif>       fine: the block is inside the tag
-<div @if ($a) class="x">              error: unclosed @if: expected @endif
+@if ($url)
+    <a href="{{ $url }}"
+@else
+    <div
+@endif
+    class="card">
+```
+
+So a block may be continued or closed from inside a tag it opened. The tag ends there as a partial `TAG` node, and the rest (` class="card">`) is left as loose attribute tokens after the block. The other direction doesn't work: a block opened inside a tag must close inside it, because the tag's node can't end in the middle of the block.
+
+```blade
+<div @if ($a) class="x" @endif>               fine: the block is inside the tag
 @if ($a) <a href="x"> @else <span> @endif     fine: each tag opens and closes inside a branch
+@if ($a) <div @endif>                         fine: the tag is split across the block
+<div @if ($a) class="x">                      error: unclosed @if: expected @endif
 ```
 
 The rules:
 
 1. `>` or `/>` closes the innermost tag. Blocks still open inside it are reported as unclosed.
 2. A closing quote closes the innermost value, the same way.
-3. `@else`, `@elseif` and other middles only apply when the innermost frame is a block.
-4. A closer like `@endif` only looks for its block back to the innermost tag or value. If none is found, it's reported as `@endif without a matching opener`.
+3. `@else`, `@elseif` and other middles apply to the innermost block, even past tags opened inside it. Those tags end as partial nodes, with no error.
+4. A closer like `@endif` looks for its block back to the innermost quoted value, past any tags. Tags in between end as partial nodes. Blocks in between are reported as unclosed. If no block is found, it's reported as `@endif without a matching opener`.
+5. A `<` followed by a letter inside an unfinished tag starts a new tag. If the old tag wasn't ended by a block, it's reported as unclosed.
 
 At the end of the file every frame still open is reported:
 
@@ -123,3 +136,5 @@ At the end of the file every frame still open is reported:
 - Pairing start and end tags (`<div>` with `</div>`) isn't checked. That belongs to the linter, which can look at both sides of each `@if` branch.
 - The contents of `<script>` and `<style>` aren't parsed. The formatter will leave them as written.
 - `x-data="{ ... }"` and other Alpine expressions are opaque text in an `ATTR_VALUE`.
+- A block opened inside a tag or quoted value and closed after it is reported, even though Blade accepts it. Examples: `<div @if($a) class="x">...</div> @endif`, and `class="@if($a) x" data-y="y @endif"`, which spans two values. Representing these would need the tag's node to end in the middle of the block.
+- A raw-text start tag repeated in sibling branches (`@if($a) <script src="a"> @else <script src="b"> @endif`) makes the second one script text inside the first.

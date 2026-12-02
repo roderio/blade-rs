@@ -101,3 +101,33 @@ fn reports_unclosed_tag_and_value() {
         ]
     );
 }
+
+fn count(t: &str, kind: SyntaxKind) -> usize {
+    parse(t)
+        .syntax()
+        .descendants()
+        .filter(|n| n.kind() == kind)
+        .count()
+}
+
+// Blade can split a tag across branches: each branch writes a different start of the
+// tag, and the shared rest follows `@endif`.
+#[test]
+fn tag_split_across_branches() {
+    let t = "@if ($url)\n<a href=\"{{ $url }}\"\n@else\n<div\n@endif\n class=\"card\">";
+    assert!(errors(t).is_empty(), "{:?}", errors(t));
+    assert_eq!(count(t, SyntaxKind::TAG), 2, "{}", tree(t));
+    assert_eq!(count(t, SyntaxKind::BLOCK), 1, "{}", tree(t));
+}
+
+#[test]
+fn block_closes_inside_a_tag_it_opened() {
+    let t = "@if($a) <div @endif>";
+    assert!(errors(t).is_empty(), "{:?}", errors(t));
+}
+
+#[test]
+fn tag_opened_inside_an_unfinished_tag() {
+    assert_eq!(errors("<a <b>"), ["unclosed tag <a>: expected >"]);
+    assert_eq!(count("<a <b>", SyntaxKind::TAG), 2);
+}
