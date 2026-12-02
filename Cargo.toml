@@ -9,3 +9,9 @@ edition = "2024"
 rust-version = "1.85"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/roderio/blade-rs"
+homepage = "https://roderio.github.io/blade-rs/"
+
+# The profile that 'dist' builds release binaries with
+[profile.dist]
+inherits = "release"
+lto = "thin"
