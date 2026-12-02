@@ -26,6 +26,15 @@ cargo xtask corpus --stats  # count what you have
 
 See [corpus/README.md](corpus/README.md) for how to add a source.
 
+## Adding a block directive
+
+If the parser doesn't pair a block directive (say, one added in a new Laravel or Livewire release):
+
+1. Add a line to `BLOCKS` in [crates/blade-syntax/src/blocks.rs](crates/blade-syntax/src/blocks.rs).
+2. Add a test to [crates/blade-syntax/tests/blocks.rs](crates/blade-syntax/tests/blocks.rs).
+
+[docs/how-it-works/02-parser.md](docs/how-it-works/02-parser.md) explains how pairing works.
+
 ## Proposing a lint rule
 
 Open a **Lint rule** issue first, before writing code. Include:

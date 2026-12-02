@@ -2,7 +2,7 @@
 
 A fast, Node-free parser, linter and formatter for Laravel Blade templates, written in Rust.
 
-> **Status: early development.** Nothing is usable yet. Watch the repo or follow the devlog to see it come together.
+> **Status: early development.** `blade-syntax` already parses Blade's own syntax (echoes, comments, directives and blocks) losslessly, and is tested against 879 real-world templates. HTML structure is next, then `blade lint`.
 
 ## Planned
 
