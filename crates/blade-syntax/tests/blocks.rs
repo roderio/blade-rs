@@ -132,3 +132,57 @@ fn push_and_prepend_with_two_args_are_inline() {
     }
     assert!(tree("@push('scripts') x @endpush").contains("BLOCK"));
 }
+
+// Final review fixes: false errors on valid Blade.
+
+// Blade leaves unknown `@word(...)` text untouched (and still compiles echoes in it),
+// so text after a Twitter handle must not be treated as directive arguments.
+#[test]
+fn unknown_at_word_followed_by_parens_is_not_an_error() {
+    for t in [
+        "<p>Follow @calebporzio (Livewire's creator)</p>",
+        "Hi @john (he's here)",
+        "@john (aside",
+    ] {
+        assert!(errors(t).is_empty(), "{t}: {:?}", errors(t));
+    }
+    assert!(
+        tree("@john ({{ $x }})").contains("(ECHO"),
+        "{}",
+        tree("@john ({{ $x }})")
+    );
+    assert!(tree("@john (a\n{{ $x }} )").contains("(ECHO"));
+}
+
+#[test]
+fn text_after_raw_blocks_is_not_checked_for_args() {
+    for t in [
+        "@verbatim (function(){ return {{ x }} })() @endverbatim",
+        "@php $a = 1; @endphp (note",
+    ] {
+        assert!(errors(t).is_empty(), "{t}: {:?}", errors(t));
+    }
+}
+
+// Laravel's compileLang opens a block only with no args or an array of replacements.
+#[test]
+fn lang_opens_a_block_only_without_args_or_with_an_array() {
+    let t = "@lang('messages.welcome') @lang(['n' => 1]) text @endlang";
+    assert!(errors(t).is_empty(), "{:?}", errors(t));
+    assert_eq!(tree(t).matches("(BLOCK").count(), 1, "{}", tree(t));
+    assert!(!tree("@lang('a')").contains("BLOCK"));
+}
+
+// startSection: block when $content is null. slot(): inline when called with exactly
+// two args or non-null content, so a block needs one arg, or null plus attributes.
+#[test]
+fn section_and_slot_with_null_content_open_blocks() {
+    for t in [
+        "@section('a', null) x @endsection",
+        "@slot('title', null, ['class' => 'x']) T @endslot",
+    ] {
+        assert!(errors(t).is_empty(), "{t}: {:?}", errors(t));
+        assert!(tree(t).contains("(BLOCK"), "{}", tree(t));
+    }
+    assert!(!tree("@slot('t', null)").contains("BLOCK"));
+}

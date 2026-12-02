@@ -22,9 +22,19 @@ pub(crate) enum ArgRule {
     /// Opens a block only when it has arguments (`@empty($x)`; a bare `@empty` is the
     /// middle of `@forelse`).
     Required,
-    /// Opens a block only with exactly one argument (`@section('a')`); with two it's
-    /// inline (`@section('title', 'Home')`). Also `@push`, `@prepend` and `@slot`.
+    /// Opens a block only with exactly one argument (`@push('s')`); with two it's
+    /// inline (`@push('s', 'content')`, Laravel's `startPush` appends right away).
     ExactlyOne,
+    /// `@section`: Laravel's `startSection` opens a block when `$content` is absent or
+    /// `null`, so `@section('a')` and `@section('a', null)` open, `@section('t', 'Home')`
+    /// doesn't.
+    Section,
+    /// `@slot`: Laravel's `slot()` is inline when called with exactly two arguments or
+    /// with non-null content, so a block needs one argument, or `null` plus attributes.
+    Slot,
+    /// `@lang`: Laravel's `compileLang` opens a block with no arguments or with an
+    /// array of replacements (`@lang(['n' => 1])`); `@lang('key')` is inline.
+    NoneOrArray,
 }
 
 use ArgRule::*;
@@ -66,7 +76,7 @@ static BLOCKS: &[BlockSpec] = &[
         "section",
         &[],
         &["endsection", "show", "stop", "append", "overwrite"],
-        ExactlyOne,
+        Section,
     ),
     // `@push('name', 'content')` appends immediately (Laravel's startPush), no closer.
     block("push", &[], &["endpush"], ExactlyOne),
@@ -80,7 +90,8 @@ static BLOCKS: &[BlockSpec] = &[
     block("session", &[], &["endsession"], Any),
     block("context", &[], &["endcontext"], Any),
     block("component", &[], &["endcomponent"], Any),
-    block("slot", &[], &["endslot"], ExactlyOne),
+    block("slot", &[], &["endslot"], Slot),
+    block("lang", &[], &["endlang"], NoneOrArray),
     // Livewire
     block("teleport", &[], &["endteleport"], Any),
     block("script", &[], &["endscript"], Any),
@@ -91,11 +102,15 @@ static BLOCKS: &[BlockSpec] = &[
 /// The built-in block that `name` opens, given its argument text (with parentheses).
 pub(crate) fn block_for_opener(name: &str, args: Option<&str>) -> Option<&'static BlockSpec> {
     let spec = BLOCKS.iter().find(|b| b.open == name)?;
-    let count = args.map_or(0, top_level_arg_count);
+    let args = args.map(top_level_args).unwrap_or_default();
+    let second_is_null = args.get(1).is_some_and(|a| a.eq_ignore_ascii_case("null"));
     let opens = match spec.args {
         Any => true,
-        Required => count > 0,
-        ExactlyOne => count == 1,
+        Required => !args.is_empty(),
+        ExactlyOne => args.len() == 1,
+        Section => args.len() == 1 || (args.len() == 2 && second_is_null),
+        Slot => args.len() == 1 || (args.len() >= 3 && second_is_null),
+        NoneOrArray => args.first().is_none_or(|a| a.starts_with('[')),
     };
     opens.then_some(spec)
 }
@@ -103,6 +118,73 @@ pub(crate) fn block_for_opener(name: &str, args: Option<&str>) -> Option<&'stati
 /// Whether `name` closes some built-in block (used to report stray closers).
 pub(crate) fn is_builtin_closer(name: &str) -> bool {
     BLOCKS.iter().any(|b| b.close.contains(&name))
+}
+
+/// Directives Laravel and Livewire define that never open blocks. Blade leaves any
+/// other unknown `@word` as plain text, so only known names get argument errors.
+static INLINE: &[&str] = &[
+    // Laravel
+    "aware",
+    "bool",
+    "break",
+    "checked",
+    "choice",
+    "class",
+    "continue",
+    "csrf",
+    "dd",
+    "disabled",
+    "dump",
+    "each",
+    "else",
+    "elseauth",
+    "elsecan",
+    "elsecanany",
+    "elsecannot",
+    "elseguest",
+    "elseif",
+    "extends",
+    "extendsfirst",
+    "include",
+    "includefirst",
+    "includeif",
+    "includeunless",
+    "includewhen",
+    "inject",
+    "js",
+    "json",
+    "method",
+    "parent",
+    "props",
+    "readonly",
+    "required",
+    "selected",
+    "stack",
+    "style",
+    "unset",
+    "use",
+    "vite",
+    "vitereactrefresh",
+    "yield",
+    "case",
+    "default",
+    "componentfirst",
+    // Livewire
+    "livewire",
+    "livewirestyles",
+    "livewirescripts",
+    "livewirescriptconfig",
+    "this",
+    "entangle",
+];
+
+/// Whether `name` (lowercase, no `@`) is a directive Laravel or Livewire defines.
+pub(crate) fn is_known_directive(name: &str) -> bool {
+    INLINE.contains(&name)
+        || matches!(name, "php" | "endphp" | "verbatim" | "endverbatim")
+        || BLOCKS
+            .iter()
+            .any(|b| b.open == name || b.middle.contains(&name) || b.close.contains(&name))
 }
 
 /// Custom conditionals registered with `Blade::if('disk', ...)` give `@disk`,
@@ -120,23 +202,27 @@ pub(crate) fn custom_conditionals(names: &HashSet<String>) -> HashSet<String> {
         .collect()
 }
 
-/// Number of comma-separated arguments in `(...)`, ignoring commas nested in
-/// brackets or inside PHP strings. `()` has zero.
-fn top_level_arg_count(args: &str) -> usize {
+/// The comma-separated arguments in `(...)`, trimmed, ignoring commas nested in
+/// brackets or inside PHP strings. `()` has none.
+fn top_level_args(args: &str) -> Vec<&str> {
     let inner = args
         .strip_prefix('(')
         .and_then(|s| s.strip_suffix(')'))
         .unwrap_or(args);
     if inner.trim().is_empty() {
-        return 0;
+        return Vec::new();
     }
     let bytes = inner.as_bytes();
-    let (mut depth, mut commas, mut i) = (0usize, 0usize, 0usize);
+    let mut parts = Vec::new();
+    let (mut depth, mut start, mut i) = (0usize, 0usize, 0usize);
     while i < bytes.len() {
         match bytes[i] {
             b'(' | b'[' | b'{' => depth += 1,
             b')' | b']' | b'}' => depth = depth.saturating_sub(1),
-            b',' if depth == 0 => commas += 1,
+            b',' if depth == 0 => {
+                parts.push(inner[start..i].trim());
+                start = i + 1;
+            }
             quote @ (b'\'' | b'"') => {
                 i += 1;
                 while i < bytes.len() && bytes[i] != quote {
@@ -150,7 +236,9 @@ fn top_level_arg_count(args: &str) -> usize {
         }
         i += 1;
     }
-    commas + 1
+    // `i` can step past the end inside an unterminated string; clamp before slicing.
+    parts.push(inner[start.min(inner.len())..].trim());
+    parts
 }
 
 #[cfg(test)]
@@ -158,10 +246,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn counts_top_level_args() {
-        assert_eq!(top_level_arg_count("()"), 0);
-        assert_eq!(top_level_arg_count("('a')"), 1);
-        assert_eq!(top_level_arg_count("('a', 'b')"), 2);
-        assert_eq!(top_level_arg_count("('a, b', [1, 2], f(3, 4))"), 3);
+    fn splits_top_level_args() {
+        assert!(top_level_args("()").is_empty());
+        assert_eq!(top_level_args("('a')"), ["'a'"]);
+        assert_eq!(top_level_args("('a', null)"), ["'a'", "null"]);
+        assert_eq!(
+            top_level_args("('a, b', [1, 2], f(3, 4))"),
+            ["'a, b'", "[1, 2]", "f(3, 4)"]
+        );
     }
 }

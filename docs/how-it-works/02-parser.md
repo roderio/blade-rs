@@ -35,6 +35,8 @@ The lexer walks the text once and cuts it into `(kind, &str)` tokens. Gluing the
 
 **Unbalanced args** (`@if($a`) are left as `TEXT`. The parser notices a directive followed by text starting with `(` and reports `unclosed ( in directive arguments`.
 
+**Known vs unknown names.** That error is only reported for directives Laravel or Livewire actually define (`is_known_directive` in `blocks.rs`). Blade leaves any other `@word` untouched and still compiles echoes after it, so `Follow @calebporzio (Livewire's creator)` is plain text, not a broken directive. For unknown names the lexer only attaches a `(...)` that closes on the same line with no `{{` inside, so it never swallows real Blade.
+
 ### 2. The parser (`src/parser.rs`)
 
 The parser streams tokens into rowan's `GreenNodeBuilder`, the same tree library rust-analyzer uses. Tree shapes, shown with `blade_syntax::debug::sexp` (nodes in parentheses, tokens quoted):
@@ -58,7 +60,10 @@ A `BLOCK` is: opener, `BODY`, then for each middle (`@else`, `@elseif`, `@case`,
 Three argument rules exist because Blade itself behaves that way:
 
 - `@empty($x)` opens a block, but a bare `@empty` is the middle of `@forelse` (**Required**).
-- `@section('a')` opens a block, but `@section('title', 'Home')` is inline. The same goes for `@push`, `@prepend` and `@slot` (**ExactlyOne**).
+- `@push('s')` opens a block, but `@push('s', 'content')` is inline. The same goes for `@prepend` (**ExactlyOne**).
+- `@section('a')` and `@section('a', null)` open a block, but `@section('title', 'Home')` is inline (**Section**, from Laravel's `startSection`).
+- `@slot('a')` and `@slot('a', null, [...])` open a block, but `@slot('a', null)` and `@slot('a', 'text')` are inline (**Slot**, from Laravel's `slot()`).
+- `@lang` opens a block with no args or an array (`@lang(['n' => 1])`), but `@lang('key')` is inline (**NoneOrArray**).
 - Everything else opens a block either way (**Any**).
 
 For each directive the parser asks, in order:
@@ -75,6 +80,9 @@ At the end of the file, still-open blocks get the "unclosed" error.
 ## Deliberate differences from Blade
 
 - `@php(...)` is always inline. Blade's own regex would pair it with a later `@endphp`, which is a Blade quirk.
+- `@verbatim`/`@php` use the same "not glued to a word" rule as other directives. Blade's raw-block regexes only check for a preceding `@`, so `x@verbatim` differs.
+- An unclosed `{{` is reported as an error. Blade leaves it as text.
+- Inside `@error`/`@session`, an `@else` is a plain directive rather than splitting the block.
 - We report unclosed blocks. Blade would just produce PHP that fails at runtime.
 - Projects can override built-in directives (laravel.io makes `@error` inline). We can't see that from the template, so it shows up as an error. A future `blade.toml` setting could declare such overrides.
 

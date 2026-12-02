@@ -6,7 +6,9 @@ use rowan::{GreenNode, GreenNodeBuilder, TextRange, TextSize};
 
 use crate::SyntaxKind::{self, *};
 use crate::SyntaxNode;
-use crate::blocks::{BlockSpec, block_for_opener, custom_conditionals, is_builtin_closer};
+use crate::blocks::{
+    BlockSpec, block_for_opener, custom_conditionals, is_builtin_closer, is_known_directive,
+};
 use crate::lexer::lex;
 
 /// The result of parsing: a syntax tree that always reproduces the input exactly,
@@ -254,18 +256,28 @@ impl Parser<'_> {
         self.builder.start_node(node.into());
         let opener = self.current_range();
         let name = self.current_text().to_string();
-        self.directive();
+        // Raw-block names never take arguments, so text after them isn't checked.
+        self.directive_node();
         self.eat(body);
         if self.current() == Some(DIRECTIVE_NAME) && self.current_text() == closer {
-            self.directive();
+            self.directive_node();
         } else {
             self.error(&format!("unclosed {name}: expected {closer}"), opener);
         }
         self.builder.finish_node();
     }
 
+    /// A directive, then a check for unclosed arguments if it's a name Blade knows.
+    fn directive(&mut self) {
+        let known = is_known_directive(&self.current_text()[1..].to_ascii_lowercase());
+        self.directive_node();
+        if known {
+            self.check_unclosed_args();
+        }
+    }
+
     /// `DIRECTIVE_NAME (WHITESPACE? DIRECTIVE_ARGS)?`
-    pub(crate) fn directive(&mut self) {
+    fn directive_node(&mut self) {
         self.builder.start_node(DIRECTIVE.into());
         self.bump();
         if self.current() == Some(WHITESPACE) {
@@ -273,7 +285,6 @@ impl Parser<'_> {
         }
         self.eat(DIRECTIVE_ARGS);
         self.builder.finish_node();
-        self.check_unclosed_args();
     }
 
     /// The lexer leaves unbalanced arguments as text, e.g. `@if($a` gives `TEXT "($a"`.

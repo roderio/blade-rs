@@ -2,6 +2,7 @@
 //! always gives back the original input exactly.
 
 use crate::SyntaxKind;
+use crate::blocks::is_known_directive;
 
 pub(crate) fn lex(text: &str) -> Vec<(SyntaxKind, &str)> {
     let mut lexer = Lexer {
@@ -90,7 +91,7 @@ impl<'a> Lexer<'a> {
             // with a later `@endphp`; we treat it as a plain directive instead.
             self.raw_body("@endphp", SyntaxKind::PHP);
         } else {
-            self.directive_args();
+            self.directive_args(is_known_directive(&name.to_ascii_lowercase()));
         }
     }
 
@@ -109,13 +110,22 @@ impl<'a> Lexer<'a> {
 
     /// Optional `[ \t]*(...)` after a directive name. Without a balanced `(...)`,
     /// nothing is consumed and the spaces stay part of the following text.
-    fn directive_args(&mut self) {
+    ///
+    /// Blade leaves unknown names (Twitter handles, Alpine events, custom directives we
+    /// can't see) as text and still compiles echoes inside them. So for those we only
+    /// take a short, same-line `(...)` with no echo in it, and never report errors.
+    fn directive_args(&mut self, known: bool) {
         let rest = self.rest();
         let spaces = rest.len() - rest.trim_start_matches([' ', '\t']).len();
         if !rest[spaces..].starts_with('(') {
             return;
         }
-        if let Some(args_len) = balanced_args_len(&rest[spaces..]) {
+        let args_len = if known {
+            balanced_args_len(&rest[spaces..])
+        } else {
+            unknown_args_len(&rest[spaces..])
+        };
+        if let Some(args_len) = args_len {
             if spaces > 0 {
                 self.emit(SyntaxKind::WHITESPACE, spaces);
             }
@@ -234,6 +244,28 @@ fn balanced_args_len(s: &str) -> Option<usize> {
             _ => {}
         }
         i += 1;
+    }
+    None
+}
+
+/// For unknown directive names: `s` starts with `(`. Plain parenthesis matching (as
+/// Blade's own regex does, without string awareness), giving up at a newline or an
+/// echo/comment opener so real Blade after a stray `@word (` is never swallowed.
+fn unknown_args_len(s: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    for (i, b) in s.bytes().enumerate() {
+        match b {
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i + 1);
+                }
+            }
+            b'\n' => return None,
+            b'{' if s[i..].starts_with("{{") || s[i..].starts_with("{!!") => return None,
+            _ => {}
+        }
     }
     None
 }
