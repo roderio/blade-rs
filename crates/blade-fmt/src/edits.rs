@@ -6,6 +6,8 @@ use blade_syntax::SyntaxKind::{
 };
 use blade_syntax::{SyntaxNode, SyntaxToken};
 
+use crate::structure::Structure;
+
 /// Built-in control directives written with a space before their arguments, as in the
 /// Laravel docs. Blade's `compileStatement` drops that whitespace for directives it
 /// handles, so it never reaches the output.
@@ -33,12 +35,18 @@ pub(crate) fn is_single_line_echo(token: &SyntaxToken) -> bool {
 }
 
 pub(crate) fn apply(text: &str) -> String {
-    let root = blade_syntax::parse(text).syntax();
+    let structure = Structure::new(text);
     let mut out = String::with_capacity(text.len() + 16);
-    for token in root
+    for token in structure
+        .root
         .descendants_with_tokens()
         .filter_map(|e| e.into_token())
     {
+        // Protected content (inside <textarea>, <pre>, ...) is never touched.
+        if structure.is_protected(token.text_range().start()) {
+            out.push_str(token.text());
+            continue;
+        }
         let in_control = token.parent().is_some_and(|p| is_control_directive(&p));
         match token.kind() {
             // Blade trims echo content (`\s*(.+?)\s*`).

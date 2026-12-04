@@ -226,3 +226,4 @@ fn protected_ranges(root: &SyntaxNode, len: TextSize) -> Vec<(TextSize, TextSize
     }
     ranges
 }
+

@@ -52,6 +52,7 @@ jobs:
       - run: cargo xtask corpus
       - run: cargo test -p blade-syntax --test corpus -- --nocapture
       - run: cargo test -p blade-lint --test corpus -- --nocapture
+      - run: cargo test --release -p blade-fmt --test corpus -- --nocapture
 
   wasm:
     name: wasm (playground)

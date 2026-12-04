@@ -92,6 +92,16 @@ fn protected_regions_are_untouched() {
     }
 }
 
+// From BookStack: Blade inside a <textarea> is protected content too.
+#[test]
+fn blade_inside_protected_regions_is_untouched() {
+    let input = "<textarea name=\"a\">@if($x){{$x}}@endif</textarea>\n";
+    assert!(matches!(
+        format(input, &Options::default()),
+        Outcome::Unchanged
+    ));
+}
+
 #[test]
 fn php_blocks_are_untouched() {
     let input = "<div>\n@php\n  $a = \"x\n   y\";\n@endphp\n</div>\n";
