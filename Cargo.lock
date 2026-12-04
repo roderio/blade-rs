@@ -114,6 +114,7 @@ name = "blade-cli"
 version = "0.1.1"
 dependencies = [
  "assert_cmd",
+ "blade-fmt",
  "blade-lint",
  "clap",
  "ignore",

@@ -1,5 +1,6 @@
 mod config;
 mod files;
+mod fmt;
 mod output;
 
 use std::fs;
@@ -10,7 +11,7 @@ use std::process::ExitCode;
 use blade_lint::Severity;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
-/// Fast, Node-free linter for Laravel Blade templates.
+/// Fast, Node-free linter and formatter for Laravel Blade templates.
 #[derive(Parser)]
 #[command(name = "blade", version, arg_required_else_help = true)]
 struct Cli {
@@ -22,6 +23,25 @@ struct Cli {
 enum Command {
     /// Check Blade templates for problems.
     Lint(LintArgs),
+    /// Format Blade templates in place, without changing what they render.
+    Fmt(FmtArgs),
+}
+
+#[derive(Args)]
+struct FmtArgs {
+    /// Files or directories to format. Directories are searched for *.blade.php,
+    /// skipping hidden and .gitignored paths.
+    #[arg(default_value = ".")]
+    paths: Vec<PathBuf>,
+    /// Don't write anything; list the files that would change and exit with 1 if any.
+    #[arg(long, conflicts_with = "stdin")]
+    check: bool,
+    /// Format stdin and print the result to stdout (for editors).
+    #[arg(long)]
+    stdin: bool,
+    /// The config file to use. Defaults to ./blade.toml if it exists.
+    #[arg(long)]
+    config: Option<PathBuf>,
 }
 
 #[derive(Args)]
@@ -51,7 +71,24 @@ enum Format {
 fn main() -> ExitCode {
     match Cli::parse().command {
         Command::Lint(args) => lint(&args),
+        Command::Fmt(args) => fmt_command(&args),
     }
+}
+
+/// Exit codes: 0 done, 1 files would change (`--check`), 2 couldn't run.
+fn fmt_command(args: &FmtArgs) -> ExitCode {
+    let settings = match config::load(args.config.as_deref()) {
+        Ok(settings) => settings,
+        Err(e) => return fail(&e),
+    };
+    if args.stdin {
+        return fmt::stdin(&settings.fmt);
+    }
+    fmt::files(&fmt::Request {
+        paths: &args.paths,
+        check: args.check,
+        options: &settings.fmt,
+    })
 }
 
 /// Exit codes: 0 no errors (warnings allowed), 1 errors found, 2 couldn't run.
@@ -82,7 +119,7 @@ fn lint(args: &LintArgs) -> ExitCode {
                 continue;
             }
         };
-        let diagnostics = blade_lint::lint(&text, &config);
+        let diagnostics = blade_lint::lint(&text, &config.lint);
         reports.push(output::Report {
             path: shown,
             text,
@@ -117,7 +154,7 @@ fn lint(args: &LintArgs) -> ExitCode {
     }
 }
 
-fn fail(message: &str) -> ExitCode {
+pub(crate) fn fail(message: &str) -> ExitCode {
     eprintln!("error: {message}");
     ExitCode::from(2)
 }
