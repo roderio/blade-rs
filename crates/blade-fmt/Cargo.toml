@@ -1,0 +1,15 @@
+[package]
+name = "blade-fmt"
+description = "A formatter for Laravel Blade templates that never changes what they render"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["laravel", "blade", "formatter", "php"]
+categories = ["development-tools"]
+
+[dependencies]
+blade-syntax = { path = "../blade-syntax", version = "0.1.1" }
