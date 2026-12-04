@@ -12,7 +12,7 @@
   <header class="top">
     <div class="title">
       <h1>Blade playground</h1>
-      <p>Paste a Laravel Blade template to see what <code>blade lint</code> finds. It runs in your browser; nothing is uploaded.</p>
+      <p>Paste a Laravel Blade template to see what <code>blade lint</code> finds and how <code>blade fmt</code> formats it. It runs in your browser; nothing is uploaded.</p>
     </div>
     <nav aria-label="Project links">
       <span class="version" id="version"></span>
@@ -40,10 +40,18 @@
     <section class="results-pane" aria-label="Results">
       <div class="tabs" role="tablist" aria-label="Results view">
         <button role="tab" id="tab-problems" aria-controls="panel-problems" aria-selected="true">Problems <span class="count" id="count"></span></button>
+        <button role="tab" id="tab-formatted" aria-controls="panel-formatted" aria-selected="false" tabindex="-1">Formatted</button>
         <button role="tab" id="tab-tree" aria-controls="panel-tree" aria-selected="false" tabindex="-1">Syntax tree</button>
       </div>
       <div class="panel" id="panel-problems" role="tabpanel" aria-labelledby="tab-problems">
         <ol class="problems" id="problems"></ol>
+      </div>
+      <div class="panel" id="panel-formatted" role="tabpanel" aria-labelledby="tab-formatted" hidden>
+        <div class="format-bar">
+          <span id="format-status" role="status"></span>
+          <button type="button" id="apply-format">Use this in the editor</button>
+        </div>
+        <pre class="tree" id="formatted" tabindex="0"></pre>
       </div>
       <div class="panel" id="panel-tree" role="tabpanel" aria-labelledby="tab-tree" hidden>
         <pre class="tree" id="tree" tabindex="0"></pre>

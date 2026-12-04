@@ -15,6 +15,7 @@ crate-type = ["cdylib", "rlib"]
 dist = false
 
 [dependencies]
+blade-fmt = { path = "../blade-fmt", version = "0.1.1" }
 blade-lint = { path = "../blade-lint", version = "0.1.1" }
 blade-syntax = { path = "../blade-syntax", version = "0.1.1" }
 serde_json = "1"

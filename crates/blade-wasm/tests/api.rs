@@ -39,3 +39,25 @@ fn ranges_are_utf16_offsets() {
 fn tree_text_is_the_indented_tree() {
     assert!(tree_text("{{ $x }}").starts_with("ROOT@0..8\n  ECHO@0..8\n"));
 }
+
+#[test]
+fn format_json_reports_the_outcome() {
+    let formatted: Value =
+        serde_json::from_str(&blade_wasm::format_json("<div>\n<p>{{$x}}</p>\n</div>\n")).unwrap();
+    assert_eq!(formatted["status"], "formatted");
+    assert_eq!(formatted["output"], "<div>\n    <p>{{ $x }}</p>\n</div>\n");
+
+    let unchanged: Value = serde_json::from_str(&blade_wasm::format_json("<p>x</p>\n")).unwrap();
+    assert_eq!(unchanged["status"], "unchanged");
+    assert_eq!(unchanged["output"], "<p>x</p>\n");
+
+    let skipped: Value = serde_json::from_str(&blade_wasm::format_json("@if($a)\n")).unwrap();
+    assert_eq!(skipped["status"], "skipped");
+    assert_eq!(skipped["output"], "@if($a)\n");
+    assert!(
+        skipped["reason"]
+            .as_str()
+            .unwrap()
+            .contains("syntax errors")
+    );
+}

@@ -34,6 +34,18 @@ pub fn lint_json(text: &str) -> String {
     serde_json::Value::Array(found).to_string()
 }
 
+/// Formats `text` with the default options. Returns JSON
+/// `{status: "formatted" | "unchanged" | "skipped", output, reason}`, where `output` is
+/// always the text to show (the input itself when nothing changed or it was skipped).
+pub fn format_json(text: &str) -> String {
+    let (status, output, reason) = match blade_fmt::format(text, &blade_fmt::Options::default()) {
+        blade_fmt::Outcome::Formatted(output) => ("formatted", output, String::new()),
+        blade_fmt::Outcome::Unchanged => ("unchanged", text.to_string(), String::new()),
+        blade_fmt::Outcome::Skipped(reason) => ("skipped", text.to_string(), reason),
+    };
+    json!({ "status": status, "output": output, "reason": reason }).to_string()
+}
+
 /// The syntax tree of `text`, one element per line (see `blade_syntax::debug::tree`).
 pub fn tree_text(text: &str) -> String {
     blade_syntax::debug::tree(&blade_syntax::parse(text).syntax())
@@ -53,6 +65,11 @@ pub fn lint(text: &str) -> String {
 #[wasm_bindgen]
 pub fn tree(text: &str) -> String {
     tree_text(text)
+}
+
+#[wasm_bindgen]
+pub fn format(text: &str) -> String {
+    format_json(text)
 }
 
 #[wasm_bindgen]

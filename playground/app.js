@@ -2,13 +2,16 @@
 // to WebAssembly. Diagnostic `start`/`end` are UTF-16 offsets, the same units as
 // JavaScript strings and textarea selections.
 
-import init, { lint, tree, version } from "./pkg/blade_wasm.js";
+import init, { format, lint, tree, version } from "./pkg/blade_wasm.js";
 
 const source = document.getElementById("source");
 const backdrop = document.getElementById("backdrop");
 const gutter = document.getElementById("gutter");
 const problemsList = document.getElementById("problems");
 const treeView = document.getElementById("tree");
+const formattedView = document.getElementById("formatted");
+const formatStatus = document.getElementById("format-status");
+const applyFormat = document.getElementById("apply-format");
 const summary = document.getElementById("summary");
 const count = document.getElementById("count");
 const tabs = [...document.querySelectorAll('[role="tab"]')];
@@ -54,6 +57,7 @@ function update() {
   try {
     diagnostics = JSON.parse(lint(text));
     treeView.textContent = tree(text);
+    showFormatted(JSON.parse(format(text)));
   } catch (error) {
     // Pathological input (thousands of nested blocks) can exhaust the stack.
     // Say so instead of leaving the previous results on screen.
@@ -63,6 +67,9 @@ function update() {
     problemsList.replaceChildren();
     count.textContent = "";
     treeView.textContent = "";
+    formattedView.textContent = "";
+    formatStatus.textContent = "";
+    applyFormat.hidden = true;
     summary.textContent = `Couldn't lint this template (${error.message}). It may be nested too deeply.`;
     return;
   }
@@ -189,3 +196,20 @@ function plural(n, word) {
 function escape(text) {
   return text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 }
+
+// The Formatted tab: what `blade fmt` would write.
+function showFormatted(result) {
+  formattedView.textContent = result.output;
+  formatStatus.textContent = {
+    formatted: "This is what blade fmt would write.",
+    unchanged: "Already formatted.",
+    skipped: `Not formatted: ${result.reason}.`,
+  }[result.status];
+  applyFormat.hidden = result.status !== "formatted";
+}
+
+applyFormat.addEventListener("click", () => {
+  source.value = formattedView.textContent;
+  update();
+  source.focus();
+});
