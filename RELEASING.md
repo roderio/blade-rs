@@ -59,3 +59,17 @@ Also:
 
 - **npm or Homebrew publish failed:** check the secret (an expired npm token is the usual cause), then re-run the failed job. The GitHub Release itself stays.
 - **A bad release:** publish a fixed patch release. Don't move tags. crates.io versions can be yanked (`cargo yank --version X.Y.Z blade-cli`) but never deleted, and npm versions can be deprecated (`npm deprecate blade-rs@X.Y.Z "reason"`).
+
+## Moving npm to trusted publishing
+
+npm is restricting tokens that bypass 2FA. When `NPM_TOKEN` stops working, switch npm publishing to [trusted publishing](https://docs.npmjs.com/trusted-publishers) (OIDC), which needs no token at all:
+
+1. On npmjs.com, open `blade-rs` → Settings → Trusted publisher, choose GitHub Actions, and enter repository `roderio/blade-rs` and workflow `release.yml`.
+2. `dist` (0.34) doesn't generate this, so the `publish-npm` job in `.github/workflows/release.yml` has to be edited by hand:
+   - add `permissions: { contents: read, id-token: write }` to the job;
+   - after `setup-node`, add a step `run: npm install -g npm@latest` (trusted publishing needs npm 11.5 or newer; Node 20 ships npm 10);
+   - remove the `NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}` env (if it's set, npm skips the OIDC exchange).
+3. Add `allow-dirty = ["ci"]` to `[dist]` in `dist-workspace.toml`, so `dist` accepts the edited workflow, and re-apply the edit whenever you run `dist generate`.
+4. Delete the `NPM_TOKEN` secret.
+
+npm still stages the publish for your approval either way.
