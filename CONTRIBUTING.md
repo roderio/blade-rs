@@ -55,6 +55,14 @@ New lint rules are a great first contribution. Look for issues labelled `good fi
 
 [docs/how-it-works/04-linter.md](docs/how-it-works/04-linter.md) explains how rules are run.
 
+## Working on the formatter
+
+The formatter is in [crates/blade-fmt](crates/blade-fmt); [docs/how-it-works/06-formatter.md](docs/how-it-works/06-formatter.md) explains its rules. Before sending a change:
+
+1. `cargo test -p blade-fmt` (unit tests, including idempotency on every input).
+2. With the corpus fetched: `cargo test --release -p blade-fmt --test corpus -- --nocapture`. It must report 0 unsafe skips and 0 not idempotent.
+3. The render check, which needs PHP 8.2+ and Composer: `composer install --working-dir tests/render`, `cargo build -p blade-cli`, then `php tests/render/render.php target/debug/blade`. Add a fixture to `tests/render/fixtures/` for anything new the formatter changes.
+
 ## Working on the playground
 
 The browser playground lives in [playground/](playground/) and [crates/blade-wasm](crates/blade-wasm). Build it with `cargo xtask playground` (it tells you which `wasm-bindgen-cli` version to install), then serve `playground/` with any static server, for example `python -m http.server --directory playground`. [docs/how-it-works/05-distribution.md](docs/how-it-works/05-distribution.md) explains how it fits together.

@@ -9,6 +9,12 @@ use crate::Options;
 use crate::structure::{Structure, tag_name};
 
 pub(crate) fn apply(text: &str, options: &Options) -> String {
+    if !text
+        .lines()
+        .any(|line| line.chars().count() > options.line_width)
+    {
+        return text.to_string();
+    }
     let structure = Structure::new(text);
     if !structure.pairable {
         return text.to_string();

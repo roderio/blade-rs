@@ -69,17 +69,22 @@ pub enum Outcome {
 /// Formats a template. Never fails and never changes what it renders: when that can't
 /// be guaranteed, the result is [`Outcome::Skipped`].
 pub fn format(text: &str, options: &Options) -> Outcome {
-    if !blade_syntax::parse(text).errors().is_empty() {
+    let original = structure::Structure::new(text);
+    if original.has_errors {
         return Outcome::Skipped("the template has syntax errors (see `blade lint`)".into());
     }
-    let edited = edits::apply(text);
-    let laid_out = layout::apply(&edited, options);
+    let edited = edits::apply(text, &original);
+    let laid_out = if edited == text {
+        layout::apply(&edited, &original, options)
+    } else {
+        layout::apply(&edited, &structure::Structure::new(&edited), options)
+    };
     let wrapped = if options.wrap_attributes {
         wrap::apply(&laid_out, options)
     } else {
         laid_out
     };
-    if !equivalent(text, &wrapped) {
+    if !guard::equivalent_to(&original, &wrapped) {
         return Outcome::Skipped(
             "it couldn't be formatted without risking a change in output".into(),
         );

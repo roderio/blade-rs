@@ -1,5 +1,5 @@
 name: blade lint
-description: Lint Laravel Blade templates with blade-rs, with problems shown as annotations on the pull request.
+description: Lint or format-check Laravel Blade templates with blade-rs, with problems shown as annotations on the pull request.
 author: roderio
 branding:
   icon: check-circle

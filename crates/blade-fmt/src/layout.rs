@@ -8,8 +8,7 @@ use blade_syntax::TextSize;
 use crate::Options;
 use crate::structure::Structure;
 
-pub(crate) fn apply(text: &str, options: &Options) -> String {
-    let structure = Structure::new(text);
+pub(crate) fn apply(text: &str, structure: &Structure, options: &Options) -> String {
     let mut out = String::with_capacity(text.len());
     // Whether the last line written was a blank line we may collapse.
     let mut last_blank = false;

@@ -12,23 +12,23 @@ use crate::structure::{Structure, is_free_token};
 /// `@verbatim` and so on) must match exactly. Templates with syntax errors are never
 /// equivalent.
 pub fn equivalent(a: &str, b: &str) -> bool {
-    match (canonical(a), canonical(b)) {
+    equivalent_to(&Structure::new(a), b)
+}
+
+/// [`equivalent`], reusing an already-built structure for the first text.
+pub(crate) fn equivalent_to(a: &Structure, b: &str) -> bool {
+    match (canonical(a), canonical(&Structure::new(b))) {
         (Some(a), Some(b)) => a == b,
         _ => false,
     }
 }
 
-fn canonical(text: &str) -> Option<Vec<(SyntaxKind, String)>> {
-    if !blade_syntax::parse(text).errors().is_empty() {
+fn canonical(structure: &Structure) -> Option<Vec<(SyntaxKind, String)>> {
+    if structure.has_errors {
         return None;
     }
-    let structure = Structure::new(text);
     let mut out = Vec::new();
-    for token in structure
-        .root
-        .descendants_with_tokens()
-        .filter_map(|e| e.into_token())
-    {
+    for token in structure.tokens() {
         let kind = token.kind();
         let raw = token.text();
         if structure.is_protected(token.text_range().start()) {

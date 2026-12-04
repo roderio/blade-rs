@@ -4,6 +4,12 @@ All notable changes to this project are listed here. Versions follow [Semantic V
 
 ## Unreleased
 
+### Added
+
+- `blade fmt`: a formatter that never changes what a template renders. It indents Blade blocks and HTML elements together, trims trailing whitespace and blank-line runs, normalizes echo and control-directive spacing, and wraps long tags one attribute per line. Whitespace-sensitive content is left byte for byte, and every result is checked against the original before it's written. `--check` for CI, `--stdin` for editors, `[fmt]` in `blade.toml`.
+- The `blade-fmt` crate.
+- The playground's Formatted tab.
+
 ### Fixed
 
 - Parser: templates nested thousands of blocks deep no longer crash; past 256 levels, deeper openers aren't paired and one error says so.

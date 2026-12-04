@@ -32,11 +32,24 @@ pub(crate) struct Structure {
     pub pairable: bool,
     /// Byte ranges whose whitespace must not change.
     protected: Vec<(TextSize, TextSize)>,
+    /// Every token in document order, and where each starts, for binary search
+    /// (rowan's `token_at_offset` scans children linearly).
+    tokens: Vec<SyntaxToken>,
+    starts: Vec<TextSize>,
+    /// Whether the parser reported errors.
+    pub has_errors: bool,
 }
 
 impl Structure {
     pub fn new(text: &str) -> Self {
-        let root = blade_syntax::parse(text).syntax();
+        let parse = blade_syntax::parse(text);
+        let has_errors = !parse.errors().is_empty();
+        let root = parse.syntax();
+        let tokens: Vec<SyntaxToken> = root
+            .descendants_with_tokens()
+            .filter_map(|e| e.into_token())
+            .collect();
+        let starts = tokens.iter().map(|t| t.text_range().start()).collect();
         let mut pairs = Vec::new();
         let mut pairable = true;
         for container in root
@@ -51,6 +64,9 @@ impl Structure {
             pairs,
             pairable,
             protected,
+            tokens,
+            starts,
+            has_errors,
         }
     }
 
@@ -65,7 +81,13 @@ impl Structure {
         if offset >= self.root.text_range().end() {
             return None;
         }
-        self.root.token_at_offset(offset).right_biased()
+        let i = self.starts.partition_point(|&start| start <= offset);
+        i.checked_sub(1).map(|i| self.tokens[i].clone())
+    }
+
+    /// Every token in document order.
+    pub fn tokens(&self) -> &[SyntaxToken] {
+        &self.tokens
     }
 
     /// Indentation depth at `offset`: open Blade block bodies plus open paired elements.
@@ -172,11 +194,14 @@ fn protected_ranges(root: &SyntaxNode, len: TextSize) -> Vec<(TextSize, TextSize
         .descendants()
         .filter(|n| matches!(n.kind(), TAG | END_TAG))
         .collect();
+    let names: Vec<Option<String>> = tags.iter().map(tag_name).collect();
     for (i, tag) in tags.iter().enumerate() {
         if tag.kind() != TAG || closing_token(tag) == Some(TAG_SELF_CLOSE) {
             continue;
         }
-        let Some(name) = tag_name(tag) else { continue };
+        let Some(name) = names[i].clone() else {
+            continue;
+        };
         let styled = tag.children().filter(|c| c.kind() == ATTRIBUTE).any(|a| {
             let text = a.text().to_string().to_ascii_lowercase();
             text.contains("whitespace-pre") || text.contains("white-space")
@@ -187,8 +212,8 @@ fn protected_ranges(root: &SyntaxNode, len: TextSize) -> Vec<(TextSize, TextSize
         // Find the matching end tag, counting nested elements with the same name.
         let mut level = 0usize;
         let mut end = len;
-        for later in &tags[i + 1..] {
-            if tag_name(later).as_deref() != Some(name.as_str()) {
+        for (later, later_name) in tags[i + 1..].iter().zip(&names[i + 1..]) {
+            if later_name.as_deref() != Some(name.as_str()) {
                 continue;
             }
             if later.kind() == TAG && closing_token(later) != Some(TAG_SELF_CLOSE) {

@@ -1,6 +1,6 @@
 [package]
 name = "blade-cli"
-description = "Fast, Node-free linter for Laravel Blade templates"
+description = "Fast, Node-free linter and formatter for Laravel Blade templates"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,7 +8,7 @@ license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 readme = "README.md"
-keywords = ["laravel", "blade", "linter", "php", "cli"]
+keywords = ["laravel", "blade", "linter", "formatter", "php"]
 categories = ["command-line-utilities", "development-tools"]
 
 [[bin]]

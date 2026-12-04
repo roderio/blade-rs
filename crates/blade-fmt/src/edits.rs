@@ -34,19 +34,15 @@ pub(crate) fn is_single_line_echo(token: &SyntaxToken) -> bool {
         })
 }
 
-pub(crate) fn apply(text: &str) -> String {
-    let structure = Structure::new(text);
+pub(crate) fn apply(text: &str, structure: &Structure) -> String {
     let mut out = String::with_capacity(text.len() + 16);
-    for token in structure
-        .root
-        .descendants_with_tokens()
-        .filter_map(|e| e.into_token())
-    {
+    for token in structure.tokens() {
         // Protected content (inside <textarea>, <pre>, ...) is never touched.
         if structure.is_protected(token.text_range().start()) {
             out.push_str(token.text());
             continue;
         }
+        let token = token.clone();
         let in_control = token.parent().is_some_and(|p| is_control_directive(&p));
         match token.kind() {
             // Blade trims echo content (`\s*(.+?)\s*`).

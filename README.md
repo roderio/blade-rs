@@ -1,10 +1,10 @@
 # blade-rs
 
-A fast, Node-free linter for Laravel Blade templates, and the lossless Blade parser behind it, written in Rust. A formatter is next.
+A fast, Node-free linter and formatter for Laravel Blade templates, and the lossless Blade parser behind them, written in Rust.
 
-**[Try it in your browser](https://roderio.github.io/blade-rs/)**: paste a template and see what `blade lint` finds.
+**[Try it in your browser](https://roderio.github.io/blade-rs/)**: paste a template and see what `blade lint` finds and how `blade fmt` formats it.
 
-> **Status: v0.1.0.** `blade lint` is tested against 879 real-world templates from Laravel, Filament, Livewire, Breeze, Jetstream, Pulse, BookStack and laravel.io. The install commands below work from the v0.1.0 release on.
+> **Status: v0.2.** `blade lint` and `blade fmt` are tested against 879 real-world templates from Laravel, Filament, Livewire, Breeze, Jetstream, Pulse, BookStack and laravel.io. The formatter is also checked by rendering templates with Laravel's own Blade engine before and after formatting.
 
 ## Install
 
@@ -62,19 +62,38 @@ It finds problems Blade only reveals when a page breaks: unclosed `@if`/`@foreac
 
 - Silence one line with `{{-- blade-lint-ignore-next-line raw-echo --}}` above it.
 
+## `blade fmt`
+
+```console
+$ blade fmt resources/views
+formatted 42 files, 131 already formatted
+```
+
+It indents Blade blocks and HTML elements together, trims trailing whitespace and extra blank lines, writes `{{ $x }}` and `@if ($x)` consistently, and puts long tags one attribute per line. It never changes what a page renders: `<pre>`, `<textarea>`, `<script>`, `<style>`, `whitespace-pre` elements, `@verbatim` and `@php` keep every byte, and each result is checked against the original before it's written. Anything it can't format safely is left as it is.
+
+- `blade fmt --check` lists the files that would change and exits with `1` if any would (for CI).
+- `blade fmt --stdin` formats standard input, for [VS Code, Neovim, Zed and PhpStorm](docs/formatter.md#editors).
+- Configure it in `blade.toml` under `[fmt]` (`indent-width`, `use-tabs`, `line-width`, `wrap-attributes`).
+
+On the 879-template corpus, `blade fmt --check` takes 0.7 s and blade-formatter (Node) takes about 25 s. They don't make the same changes; [details](docs/formatter.md#speed).
+
 ## GitHub Action
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: roderio/blade-rs@v0.1.0
+- uses: roderio/blade-rs@v0.2.0
   with:
-    version: 0.1.0
+    version: 0.2.0
     args: lint --format github resources/views
+- uses: roderio/blade-rs@v0.2.0
+  with:
+    version: 0.2.0
+    args: fmt --check resources/views
 ```
 
 Problems show up as annotations on the pull request. Inputs:
 
-- `version`: the blade-rs release to install. It defaults to `latest`, so pinning the action (`@v0.1.0`) alone doesn't pin the linter; set `version` too if you want the same results until you upgrade.
+- `version`: the blade-rs release to install. It defaults to `latest`, so pinning the action (`@v0.2.0`) alone doesn't pin the linter; set `version` too if you want the same results until you upgrade.
 - `args`: the arguments for `blade`, default `lint --format github`. They're split on spaces, so a path containing spaces needs `working-directory` instead.
 - `working-directory`: where to run `blade`, default the repository root.
 
@@ -84,7 +103,8 @@ The parser is a separate crate for other tools to build on. It produces a lossle
 
 ## Planned
 
-- `blade fmt`: format Blade templates with no Node or Prettier dependency
+- Formatting the PHP inside echoes and directives
+- More lint rules (ideas welcome: open a **Lint rule** issue)
 
 ## License
 
