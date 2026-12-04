@@ -4,7 +4,7 @@
 use blade_syntax::SyntaxKind::{self, DIRECTIVE, PHP, TAG_CLOSE, TAG_SELF_CLOSE, WHITESPACE};
 
 use crate::edits::{is_control_directive, is_single_line_echo};
-use crate::structure::{Structure, is_free_token};
+use crate::structure::{Structure, ends_in_php, is_free_token};
 
 /// Whether `a` and `b` render the same: equal after collapsing layout whitespace runs
 /// to one space, trimming echo contents, and dropping the space between a control
@@ -28,11 +28,23 @@ fn canonical(structure: &Structure) -> Option<Vec<(SyntaxKind, String)>> {
         return None;
     }
     let mut out = Vec::new();
-    for token in structure.tokens() {
+    for (i, token) in structure.tokens().iter().enumerate() {
+        let after_php = i > 0 && ends_in_php(&structure.tokens()[i - 1]);
         let kind = token.kind();
         let raw = token.text();
-        if structure.is_protected(token.text_range().start()) {
-            out.push((kind, raw.to_string()));
+        let start = token.text_range().start();
+        if structure.is_protected(start) {
+            // A protected range can end inside a token (a dynamic tag's `>` in the
+            // middle of text): the protected part is exact, the rest is layout.
+            let end = structure.protected_end(start);
+            let cut = usize::from(end.min(token.text_range().end()) - start);
+            let mut canonical = raw[..cut].to_string();
+            if cut < raw.len() && is_free_token(token) {
+                canonical.push_str(&collapse(&raw[cut..]));
+            } else {
+                canonical.push_str(&raw[cut..]);
+            }
+            out.push((kind, canonical));
             continue;
         }
         let parent_is_control = token
@@ -55,8 +67,19 @@ fn canonical(structure: &Structure) -> Option<Vec<(SyntaxKind, String)>> {
             {
                 raw.to_string()
             }
-            PHP if is_single_line_echo(&token) => raw.trim().to_string(),
-            _ if is_free_token(&token) => collapse(raw),
+            PHP if is_single_line_echo(token) => raw.trim().to_string(),
+            // Right after `?>`. If whitespace there is already settled (it renders
+            // whichever way, or it's trimmed), its amount doesn't matter. Otherwise PHP
+            // drops one newline, and whether any whitespace is left is what counts.
+            _ if is_free_token(token) && after_php && structure.whitespace_settled_after(i - 1) => {
+                collapse(raw.trim_start_matches(|c: char| c.is_ascii_whitespace()))
+            }
+            _ if is_free_token(token) && after_php => collapse(
+                raw.strip_prefix("\r\n")
+                    .or_else(|| raw.strip_prefix('\n'))
+                    .unwrap_or(raw),
+            ),
+            _ if is_free_token(token) => collapse(raw),
             _ => raw.to_string(),
         };
         out.push((kind, canonical));

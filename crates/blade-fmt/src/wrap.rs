@@ -19,7 +19,7 @@ pub(crate) fn apply(text: &str, options: &Options) -> String {
     if !structure.pairable {
         return text.to_string();
     }
-    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let newline = crate::main_ending(text);
     let mut edits: Vec<(TextRange, String)> = Vec::new();
     for tag in structure.root.descendants().filter(|n| n.kind() == TAG) {
         let range = tag.text_range();

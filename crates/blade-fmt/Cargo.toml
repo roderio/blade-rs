@@ -1,6 +1,6 @@
 [package]
 name = "blade-fmt"
-description = "A formatter for Laravel Blade templates that never changes what they render"
+description = "A formatter for Laravel Blade templates, built not to change what they render"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

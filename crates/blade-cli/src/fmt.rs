@@ -23,7 +23,7 @@ pub fn files(request: &Request) -> ExitCode {
         Ok(paths) => paths,
         Err(e) => return crate::fail(&e),
     };
-    let (mut changed, mut unchanged, mut failed) = (0usize, 0usize, false);
+    let (mut changed, mut unchanged, mut skipped, mut failed) = (0usize, 0usize, 0usize, false);
     let mut out = io::stdout().lock();
     for path in &paths {
         let shown = files::display(path);
@@ -42,19 +42,26 @@ pub fn files(request: &Request) -> ExitCode {
         };
         match format(&text, request.options) {
             Outcome::Unchanged => unchanged += 1,
-            Outcome::Skipped(why) => eprintln!("{shown}: skipped: {why}"),
+            Outcome::Skipped(why) => {
+                skipped += 1;
+                eprintln!("{shown}: skipped: {why}");
+            }
             Outcome::Formatted(formatted) => {
                 changed += 1;
                 if request.check {
                     let _ = writeln!(out, "would reformat {shown}");
-                } else if let Err(e) = fs::write(path, formatted) {
+                } else if let Err(e) = write_atomically(path, &formatted) {
                     eprintln!("error: {shown}: {e}");
                     failed = true;
                 }
             }
         }
     }
-    let _ = writeln!(out, "{}", summary(changed, unchanged, request.check));
+    let mut line = summary(changed, unchanged, request.check);
+    if skipped > 0 {
+        line.push_str(&format!(", {skipped} skipped (see above)"));
+    }
+    let _ = writeln!(out, "{line}");
     if failed {
         ExitCode::from(2)
     } else if request.check && changed > 0 {
@@ -106,4 +113,18 @@ fn summary(changed: usize, unchanged: usize, check: bool) -> String {
         ),
         (n, false) => format!("formatted {}, {unchanged} already formatted", files(n)),
     }
+}
+
+/// Writes to a temporary file next to `path`, then renames it over `path`, so an
+/// interrupted run never leaves a half-written template.
+fn write_atomically(path: &std::path::Path, contents: &str) -> io::Result<()> {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let temp = path.with_file_name(format!(".{name}.blade-fmt-{}", std::process::id()));
+    fs::write(&temp, contents)?;
+    fs::rename(&temp, path).inspect_err(|_| {
+        let _ = fs::remove_file(&temp);
+    })
 }

@@ -1,4 +1,4 @@
-//! A formatter for Laravel Blade templates that never changes what they render.
+//! A formatter for Laravel Blade templates, built not to change what they render.
 //!
 //! ```
 //! use blade_fmt::{Options, Outcome, format};
@@ -66,7 +66,7 @@ pub enum Outcome {
     Skipped(String),
 }
 
-/// Formats a template. Never fails and never changes what it renders: when that can't
+/// Formats a template. Never fails, and doesn't change what it renders: when that can't
 /// be guaranteed, the result is [`Outcome::Skipped`].
 pub fn format(text: &str, options: &Options) -> Outcome {
     let original = structure::Structure::new(text);
@@ -74,6 +74,20 @@ pub fn format(text: &str, options: &Options) -> Outcome {
         return Outcome::Skipped("the template has syntax errors (see `blade lint`)".into());
     }
     let edited = edits::apply(text, &original);
+    // Markdown mail and plain-text templates: indentation is content there, so only the
+    // two token edits apply.
+    if original.non_html_reason(text).is_some() {
+        if !guard::equivalent_to(&original, &edited) {
+            return Outcome::Skipped(
+                "it couldn't be formatted without risking a change in output".into(),
+            );
+        }
+        return if edited == text {
+            Outcome::Unchanged
+        } else {
+            Outcome::Formatted(edited)
+        };
+    }
     let laid_out = if edited == text {
         layout::apply(&edited, &original, options)
     } else {
@@ -94,4 +108,11 @@ pub fn format(text: &str, options: &Options) -> Outcome {
     } else {
         Outcome::Formatted(wrapped)
     }
+}
+
+/// The line ending most lines of `text` use, for line breaks the formatter adds.
+pub(crate) fn main_ending(text: &str) -> &'static str {
+    let crlf = text.matches("\r\n").count();
+    let lf = text.matches('\n').count() - crlf;
+    if crlf > lf { "\r\n" } else { "\n" }
 }

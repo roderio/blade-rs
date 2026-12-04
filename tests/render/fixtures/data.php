@@ -7,4 +7,5 @@ return [
     'empty' => [],
     'count' => 2,
     'label' => 'Standalone',
+    'tag' => 'span',
 ];

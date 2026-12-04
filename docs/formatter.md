@@ -32,12 +32,17 @@ With no path it formats every `*.blade.php` under the current directory, skippin
 These keep every byte, including their indentation:
 
 - the content of `<pre>`, `<textarea>`, `<script>`, `<style>` and `<title>`;
-- elements whose `class` contains `whitespace-pre` (`whitespace-pre-line`, `whitespace-pre-wrap`) or whose `style` sets `white-space`;
+- elements whose tag mentions `whitespace-pre` (`-pre-line`, `-pre-wrap`), `whitespace-break-spaces` or `white-space`, in `class`, `:class`, `@class([...])` or `style`;
 - `@verbatim`, `@php` blocks, `<?php ?>`, Blade comments and HTML comments;
 - echoes and directive arguments that span several lines (they're PHP);
-- quoted attribute values.
+- quoted attribute values, including in tags whose name comes from Blade (`<{{ $tag }} title="...">`).
 
-It also leaves two kinds of file alone:
+Some files only get the spacing changes (`{{ $x }}`, `@if ($x)`) and keep their layout:
+
+- **Markdown mail** (`<x-mail::message>`, `@component('mail::...')`, `@markdown`). In Markdown, indentation is content: an indented line becomes a code block.
+- **Templates with no HTML tags**, such as plain-text mails, `robots.txt` or JSON views, where indentation is printed as it is.
+
+Two kinds are left alone entirely or in part:
 
 - **Files with syntax errors** (`blade lint` shows them) aren't formatted at all.
 - **Tags split across `@if` branches**, as in `@if ($a) <a href="x" @else <span @endif class="c">`, can't be indented reliably. The file keeps its indentation; the other normalizations still apply.
@@ -46,9 +51,19 @@ It also leaves two kinds of file alone:
 
 In HTML, any run of whitespace renders as a single space, outside elements like `<pre>`. The formatter only changes how much whitespace there is where whitespace already exists, never whether it exists. Its two token edits are ones Blade's compiler ignores: echo contents are trimmed, and the space between a built-in directive and its arguments is dropped.
 
+"Where whitespace exists" means in the output, not in the file. Directives and component tags compile to PHP ending in `?>`, and PHP drops the newline right after `?>`. In `<span>a</span>@if ($x)` followed by a line `<span>b</span>`, nothing separates the two spans, and indenting the second line would add a visible space. So, right after such a construct, a line keeps "no indentation" or "some indentation" as it was. The exceptions are places where whitespace is already guaranteed:
+
+- **After a control directive** (`@if`, `@foreach`, ...) that has whitespace before it on its own line. The formatter tracks which branch could run: an `@else` branch follows what came before the `@if`, and a loop body also follows the end of the previous iteration.
+- **At the start of a component's slot.** Laravel trims slot content.
+
 Before writing a file, `blade fmt` checks the result: it compares both versions token by token, with whitespace collapsed, and the protected content byte for byte. If they differ, the file is left as it was and reported as skipped.
 
-On top of that, the project's CI renders a set of fixtures with Laravel's own Blade engine before and after formatting and compares the HTML. It also formats 879 real templates from Laravel, Breeze, Jetstream, Filament, Livewire, Pulse, BookStack and laravel.io, and fails if any result isn't stable (formatting twice must change nothing).
+On top of that, the project's CI renders a set of fixtures (components included) with Laravel's own Blade engine before and after formatting and compares the HTML. It also formats 879 real templates from Laravel, Breeze, Jetstream, Filament, Livewire, Pulse, BookStack and laravel.io, and fails if any result isn't stable (formatting twice must change nothing).
+
+What it assumes, and can't check:
+
+- **The template produces HTML.** Markdown mail and templates without tags are detected; other non-HTML output with tags (XML with significant whitespace, say) isn't.
+- **Whitespace handling isn't changed by CSS it can't see.** It detects `<pre>`-like elements and `whitespace-*` classes in the tag itself. A rule like `.notes { white-space: pre-line }` in your stylesheet, or a component that prints its `$slot` inside a `<pre>`, isn't detected. For those, put the `whitespace-*` class (or a `<pre>`) on the element in the template itself.
 
 ## Configuration
 
@@ -117,8 +132,8 @@ On the 879-template corpus (about 35,000 lines, Windows desktop, release build):
 
 | | Time |
 |---|---|
-| `blade fmt --check` | 0.7 s |
-| `blade fmt` (writing 483 files) | 1.3 s |
+| `blade fmt --check` | 0.8 s |
+| `blade fmt` (writing 473 files) | 1.9 s |
 | blade-formatter 1.44.6 (Node), writing | 24 to 26 s |
 
 The two don't make the same changes. blade-formatter also reflows inline content and changed 711 files, with errors on 4. `blade fmt` only changes the layout described above.

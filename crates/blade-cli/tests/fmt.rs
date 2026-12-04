@@ -110,6 +110,8 @@ fn syntax_errors_are_left_alone() {
     let (code, _, err) = fmt(dir.path(), &[]);
     assert_eq!(code, 0);
     assert!(err.contains("a.blade.php: skipped"), "{err}");
+    let (_, out, _) = fmt(dir.path(), &["--check"]);
+    assert!(out.contains("1 skipped"), "{out}");
     assert_eq!(
         fs::read_to_string(dir.path().join("a.blade.php")).unwrap(),
         "@if($a)\n<p>{{$x}}</p>\n"

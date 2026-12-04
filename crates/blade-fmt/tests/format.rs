@@ -221,3 +221,165 @@ fn guard_compares_what_renders() {
     assert!(!equivalent("@foo($a)", "@foo ($a)"));
     assert!(!equivalent("{{ 'a  b' }}", "{{ 'a b' }}"));
 }
+
+// Directives and component tags compile to PHP ending in `?>`, and PHP drops the one
+// newline right after `?>`. Indenting the next line would turn "no space" into
+// visible spaces, so a line that had no indentation there keeps none.
+#[test]
+fn newline_swallowed_after_php_is_respected() {
+    for input in [
+        "<p><span>a</span>@if(true)\n<span>b</span>\n@endif\n</p>",
+        "<p>\n@foreach([1,2] as $i)\n<span>{{ $i }}</span>@if(!$loop->last),@endif\n@endforeach\n</p>",
+        "<div>\n<button>\n<span>x</span>@php($a = 1)\nSave\n</button>\n</div>",
+        "<div>\n<b>a</b><x-icon />\nSave\n</div>",
+        "<div>\n<span>a</span><?php echo 1; ?>\nb\n</div>",
+    ] {
+        let out = fmt(input);
+        assert!(
+            !out.contains("\n    Save") && !out.contains("\n        <span>b"),
+            "{input:?} -> {out:?}"
+        );
+    }
+    // Trailing spaces right after a directive are rendered (the newline isn't
+    // swallowed then), so they stay.
+    let input = "<p><span>a</span>@if(true)   \n<span>b</span>\n@endif\n</p>";
+    assert!(fmt(input).contains("@if (true)   \n"), "{:?}", fmt(input));
+}
+
+#[test]
+fn guard_models_the_swallowed_newline() {
+    assert!(!equivalent(
+        "<p>@if(true)\n<b>x</b>@endif</p>",
+        "<p>@if(true)\n    <b>x</b>@endif</p>"
+    ));
+    assert!(equivalent(
+        "<p>@if(true)\n  <b>x</b>@endif</p>",
+        "<p>@if(true)\n    <b>x</b>@endif</p>"
+    ));
+    assert!(!equivalent(
+        "<p>@if(true)   \n<b>x</b>@endif</p>",
+        "<p>@if(true)\n<b>x</b>@endif</p>"
+    ));
+}
+
+// Markdown mail and plain-text views: indentation is content, so only the echo and
+// directive spacing may change.
+#[test]
+fn markdown_mail_and_plain_text_keep_their_layout() {
+    for input in [
+        "<x-mail::message>
+# Hello
+
+Body
+</x-mail::message>
+",
+        "@component('mail::message')
+# Hello
+@endcomponent
+",
+        "@markdown
+# Hi
+@endmarkdown
+",
+        "User-agent: *
+@if ($x)
+Disallow: /
+@endif
+",
+    ] {
+        assert!(
+            matches!(format(input, &Options::default()), Outcome::Unchanged),
+            "{input:?}"
+        );
+    }
+    assert_eq!(
+        fmt("<x-mail::message>
+# Hi {{$name}}
+</x-mail::message>
+"),
+        "<x-mail::message>
+# Hi {{ $name }}
+</x-mail::message>
+"
+    );
+}
+
+// When whitespace already renders before the content (the line break before an @if
+// on its own line), indentation after the directive is free; when it doesn't, it isn't.
+#[test]
+fn indentation_after_directives_follows_rendered_whitespace() {
+    assert_eq!(
+        fmt("<div>
+@foreach ($a as $b)
+<p>{{ $b }}</p>
+@endforeach
+</div>
+"),
+        "<div>
+    @foreach ($a as $b)
+        <p>{{ $b }}</p>
+    @endforeach
+</div>
+"
+    );
+    // A loop whose body is glued to @endforeach: iterations follow each other with no
+    // whitespace, so the body's first line can't gain any.
+    let glued = "<p>
+@foreach ($a as $b)
+<b>{{ $b }}</b>@endforeach
+</p>
+";
+    assert!(
+        fmt(glued).contains(
+            "
+<b>{{ $b }}</b>@endforeach"
+        ),
+        "{:?}",
+        fmt(glued)
+    );
+}
+
+// From Filament: a tag with a dynamic name isn't parsed as a tag, but its quoted
+// values must still be left alone.
+#[test]
+fn dynamic_tags_are_protected() {
+    let input = "<div>\n<{{ $tag }} title=\"first\n      second   x\">x</{{ $tag }}>\n</div>\n";
+    assert!(
+        fmt(input).contains("title=\"first\n      second   x\""),
+        "{:?}",
+        fmt(input)
+    );
+}
+
+#[test]
+fn more_whitespace_preserving_styles_are_protected() {
+    for input in [
+        "<div>\n<div class=\"whitespace-break-spaces\">\na\n\n\n   b\n</div>\n</div>\n",
+        "<div>\n<div @class([\"whitespace-pre-line\"])>\na\n\n\n   b\n</div>\n</div>\n",
+    ] {
+        assert!(
+            fmt(input).contains("\na\n\n\n   b\n</div>"),
+            "{input:?} -> {:?}",
+            fmt(input)
+        );
+    }
+}
+
+#[test]
+fn trailing_spaces_without_a_final_newline_are_kept() {
+    assert_eq!(
+        fmt("<div>\n<p>x</p>\n</div>   "),
+        "<div>\n    <p>x</p>\n</div>   "
+    );
+}
+
+#[test]
+fn wrapped_tags_use_the_files_main_line_ending() {
+    let options = Options {
+        line_width: 40,
+        ..Options::default()
+    };
+    let input = "<div>\r\n<p>a</p>\n<p>b</p>\n<input type=\"text\" name=\"email\" class=\"form-control\">\n</div>\n";
+    let out = fmt_with(input, &options);
+    assert_eq!(out.matches("\r\n").count(), 1, "{out:?}");
+}

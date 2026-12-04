@@ -69,13 +69,13 @@ $ blade fmt resources/views
 formatted 42 files, 131 already formatted
 ```
 
-It indents Blade blocks and HTML elements together, trims trailing whitespace and extra blank lines, writes `{{ $x }}` and `@if ($x)` consistently, and puts long tags one attribute per line. It never changes what a page renders: `<pre>`, `<textarea>`, `<script>`, `<style>`, `whitespace-pre` elements, `@verbatim` and `@php` keep every byte, and each result is checked against the original before it's written. Anything it can't format safely is left as it is.
+It indents Blade blocks and HTML elements together, trims trailing whitespace and extra blank lines, writes `{{ $x }}` and `@if ($x)` consistently, and puts long tags one attribute per line. It's built not to change what a page renders: `<pre>`, `<textarea>`, `<script>`, `<style>`, `whitespace-pre` elements, `@verbatim` and `@php` keep every byte; Markdown mail and plain-text views keep their layout; and each result is checked against the original before it's written. Anything it can't format safely is left as it is. [What it assumes](docs/formatter.md#why-it-cant-break-a-page).
 
 - `blade fmt --check` lists the files that would change and exits with `1` if any would (for CI).
 - `blade fmt --stdin` formats standard input, for [VS Code, Neovim, Zed and PhpStorm](docs/formatter.md#editors).
 - Configure it in `blade.toml` under `[fmt]` (`indent-width`, `use-tabs`, `line-width`, `wrap-attributes`).
 
-On the 879-template corpus, `blade fmt --check` takes 0.7 s and blade-formatter (Node) takes about 25 s. They don't make the same changes; [details](docs/formatter.md#speed).
+On the 879-template corpus, `blade fmt --check` takes 0.8 s and blade-formatter (Node) takes about 25 s. They don't make the same changes; [details](docs/formatter.md#speed).
 
 ## GitHub Action
 
