@@ -198,3 +198,45 @@ fn form_rules_skip_js_handled_forms() {
         assert!(ids(t).is_empty(), "{t}: {:?}", ids(t));
     }
 }
+
+// A form posting to another site (a payment provider, say) can't carry Laravel's token.
+#[test]
+fn form_csrf_skips_off_site_actions() {
+    for action in [
+        "https://www.example-pay.com/checkout",
+        "http://x.test/a",
+        "//cdn.example.com/f",
+    ] {
+        let t = format!("<form method=\"post\" action=\"{action}\"></form>");
+        assert!(ids(&t).is_empty(), "{t}: {:?}", ids(&t));
+    }
+    assert_eq!(
+        ids(r#"<form method="post" action="/login"></form>"#),
+        ["form-csrf"]
+    );
+}
+
+#[test]
+fn content_outside_section_range_stays_on_its_line() {
+    let t = "@extends('app')\nhello\n@section('a') x @endsection";
+    let d = &run(t)[0];
+    let index = LineIndex::new(t);
+    assert_eq!(index.line_col(t, d.range.start()).0, 2);
+    assert_eq!(index.line_col(t, d.range.end()), (2, 6));
+}
+
+#[test]
+fn content_outside_section_ignores_bom() {
+    let t = "\u{feff}@extends('app')\n@section('a') x @endsection\n";
+    assert!(ids(t).is_empty(), "{:?}", ids(t));
+}
+
+// A typo in a suppression comment would otherwise silently suppress nothing.
+#[test]
+fn unknown_rule_in_suppression_is_reported() {
+    let found = run("{{-- blade-lint-ignore-next-line raw-ech --}}\n{!! $x !!}");
+    let rules: Vec<_> = found.iter().map(|d| d.rule).collect();
+    assert_eq!(rules, ["invalid-suppression", "raw-echo"]);
+    assert!(found[0].message.contains("raw-ech"), "{}", found[0].message);
+    assert!(ids("{{-- blade-lint-ignore-next-line raw-echo --}}\n{!! $x !!}").is_empty());
+}

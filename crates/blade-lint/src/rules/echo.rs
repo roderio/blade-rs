@@ -5,7 +5,7 @@ use blade_syntax::SyntaxNode;
 
 use super::{Ctx, Finding};
 
-/// `{{ }}`: Blade compiles it to `e( )`, which fails at runtime, and leaves `{{}}`
+/// `{{ }}`: Blade compiles it to `e()`, which fails at runtime, and leaves `{{}}`
 /// as literal text.
 pub(crate) fn empty(ctx: &Ctx, out: &mut Vec<Finding>) {
     for echo in ctx.nodes(ECHO).chain(ctx.nodes(RAW_ECHO)) {

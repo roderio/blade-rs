@@ -36,7 +36,7 @@ pub(crate) fn csrf(ctx: &Ctx, out: &mut Vec<Finding>) {
         return;
     }
     for (attribute, method) in form_methods(ctx) {
-        if method.eq_ignore_ascii_case("post") {
+        if method.eq_ignore_ascii_case("post") && !posts_off_site(&attribute) {
             out.push(Finding {
                 message: "POST form without @csrf: Laravel rejects it with a 419 error".into(),
                 range: attribute.text_range(),
@@ -86,4 +86,17 @@ fn submitted_by_js(tag: &SyntaxNode) -> bool {
                 .iter()
                 .any(|prefix| name.starts_with(prefix))
         })
+}
+
+/// Whether the form's static `action` is an absolute URL (`https://...`, `//...`),
+/// usually another site such as a payment provider, which can't use Laravel's token.
+fn posts_off_site(method_attribute: &SyntaxNode) -> bool {
+    let Some(tag) = method_attribute.parent() else {
+        return false;
+    };
+    let action = attribute_value(&tag, "action").and_then(|(_, value)| value);
+    action.is_some_and(|a| {
+        let a = a.trim().to_ascii_lowercase();
+        a.starts_with("https://") || a.starts_with("http://") || a.starts_with("//")
+    })
 }

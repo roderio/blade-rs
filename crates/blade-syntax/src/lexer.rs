@@ -135,7 +135,14 @@ impl<'a> Lexer<'a> {
         let bytes = rest.as_bytes();
         if rest.starts_with("<!--") {
             self.emit(SyntaxKind::HTML_COMMENT_OPEN, 4);
-            self.mode = Mode::HtmlComment;
+            // `<!-->` and `<!--->` are complete, empty comments in HTML.
+            let abrupt = [">", "->"]
+                .into_iter()
+                .find(|end| self.rest().starts_with(end));
+            match abrupt {
+                Some(end) => self.emit(SyntaxKind::HTML_COMMENT_CLOSE, end.len()),
+                None => self.mode = Mode::HtmlComment,
+            }
         } else if bytes
             .get(..9)
             .is_some_and(|b| b.eq_ignore_ascii_case(b"<!doctype"))
@@ -192,14 +199,19 @@ impl<'a> Lexer<'a> {
             self.emit(SyntaxKind::QUOTE, 1);
             self.mode = Mode::Quoted(first);
         } else if self.after_eq() {
-            let len = self.run_len(|b| b.is_ascii_whitespace() || b == b'>');
+            // Unquoted value: in HTML a `/` belongs to it, so only `>` ends it.
+            let len = self.run_len(|rest| rest[0].is_ascii_whitespace() || rest[0] == b'>');
             self.emit(SyntaxKind::TEXT, len);
         } else if starts_tag(rest.as_bytes()) {
             // A new tag before this one's `>`. In Blade this is usually a tag split
             // across branches: `@if($a) <a href="x" @else <span @endif class="c">`.
             self.text();
         } else {
-            let len = self.run_len(|b| b.is_ascii_whitespace() || matches!(b, b'=' | b'>'));
+            let len = self.run_len(|rest| {
+                rest[0].is_ascii_whitespace()
+                    || matches!(rest[0], b'=' | b'>')
+                    || rest.starts_with(b"/>")
+            });
             self.emit(SyntaxKind::ATTR_NAME, len);
         }
     }
@@ -214,21 +226,26 @@ impl<'a> Lexer<'a> {
             .is_some_and(|(kind, _)| *kind == SyntaxKind::EQ)
     }
 
-    /// Length of the run at the cursor that ends before a byte matching `stop`, a `/>`,
-    /// or anything Blade would lex: an echo opener or a directive `@`. At least one
-    /// character long.
-    fn run_len(&self, stop: impl Fn(u8) -> bool) -> usize {
+    /// Length of the run at the cursor that ends where `stop` matches (it gets the bytes
+    /// from that position on), or where Blade would lex something: an echo opener, an
+    /// escaped echo, a PHP tag, or a directive `@` (one not after a word character). At
+    /// least one character long.
+    fn run_len(&self, stop: impl Fn(&[u8]) -> bool) -> usize {
         let rest = self.rest();
         let bytes = rest.as_bytes();
         let first = rest.chars().next().map_or(0, char::len_utf8);
         (first..rest.len())
             .find(|&i| {
-                let b = bytes[i];
-                stop(b)
-                    || bytes[i..].starts_with(b"/>")
-                    || bytes[i..].starts_with(b"{{")
-                    || bytes[i..].starts_with(b"{!!")
-                    || b == b'@' && !is_word_char(char::from(bytes[i - 1]))
+                let here = &bytes[i..];
+                stop(here)
+                    || here.starts_with(b"{{")
+                    || here.starts_with(b"{!!")
+                    || here.starts_with(b"@{{")
+                    || here.starts_with(b"@{!!")
+                    || here.starts_with(b"<?=")
+                    // `<` is ASCII, so `i` is a char boundary there.
+                    || here[0] == b'<' && starts_with_php_open(&rest[i..])
+                    || here[0] == b'@' && !is_word_char(char::from(bytes[i - 1]))
             })
             .unwrap_or(rest.len())
     }
@@ -889,6 +906,62 @@ mod tests {
                 (TAG_CLOSE, ">")
             ]
         );
+    }
+
+    // Blade compiles `<?php ... ?>` everywhere, including inside an attribute value.
+    #[test]
+    fn php_tag_inside_unquoted_value() {
+        let tokens = toks("<div id=item-<?php echo $a->b ?>>");
+        assert!(tokens.contains(&(PHP_OPEN, "<?php")), "{tokens:?}");
+        assert_eq!(tokens.last(), Some(&(TAG_CLOSE, ">")), "{tokens:?}");
+    }
+
+    // HTML treats `<!-->` and `<!--->` as complete (empty) comments.
+    #[test]
+    fn abrupt_html_comments_end_immediately() {
+        for t in ["<!-->x<div>", "<!--->x<div>"] {
+            let tokens = toks(t);
+            assert!(tokens.contains(&(TAG_OPEN, "<")), "{t}: {tokens:?}");
+        }
+    }
+
+    #[test]
+    fn raw_text_end_tag_edge_cases() {
+        let closes = |t: &str| toks(t).contains(&(END_TAG_OPEN, "</"));
+        assert!(
+            !closes("<script>a</scripts>b"),
+            "</scripts> is not </script>"
+        );
+        assert!(
+            closes("<script>a</SCRIPT>"),
+            "end tags are case-insensitive"
+        );
+        assert!(
+            !closes("<script>a</script"),
+            "</script at EOF has nothing after it"
+        );
+    }
+
+    #[test]
+    fn multibyte_text_in_tags_does_not_panic() {
+        for t in ["<div é-a=é€ 𝄞b>", "<p title=née>x</p>", "<a href=/é/€/>"] {
+            toks(t);
+        }
+    }
+
+    // In an unquoted value `/` is part of the value, as in browsers.
+    #[test]
+    fn unquoted_value_keeps_slash() {
+        let tokens = toks("<a href=/x/>");
+        assert!(tokens.contains(&(TEXT, "/x/")), "{tokens:?}");
+        assert_eq!(tokens.last(), Some(&(TAG_CLOSE, ">")), "{tokens:?}");
+    }
+
+    // Blade escapes `@{{` wherever it appears, even right after a word character.
+    #[test]
+    fn escaped_echo_glued_to_attribute_name() {
+        let tokens = toks("<div a@{{ x }}>");
+        assert!(tokens.contains(&(ESCAPED, "@{{ x }}")), "{tokens:?}");
     }
 
     #[test]

@@ -64,3 +64,24 @@ fn triple_echo_is_an_echo() {
     assert_eq!(tree("{{{ $x }}}"), r#"(ROOT (ECHO "{{{" " $x " "}}}"))"#);
     assert!(errors("{{{ $x }}}").is_empty());
 }
+
+// rowan frees trees recursively, so unbounded nesting overflowed the stack (Windows'
+// main thread has 1 MB). Past the limit, openers stay plain directives.
+#[test]
+fn deep_nesting_is_capped() {
+    let handle = std::thread::Builder::new()
+        .stack_size(1 << 20)
+        .spawn(|| {
+            let text = "@if(1) ".repeat(20_000);
+            let p = parse(&text);
+            assert_eq!(p.syntax().to_string(), text);
+            p.errors()
+                .iter()
+                .any(|e| e.message.contains("nested too deeply"))
+        })
+        .unwrap();
+    assert!(
+        handle.join().expect("no stack overflow"),
+        "expected a nesting error"
+    );
+}

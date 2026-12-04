@@ -1,6 +1,6 @@
 //! Finding the templates to lint.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use ignore::WalkBuilder;
 
@@ -23,6 +23,11 @@ pub fn collect(paths: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
             return Err(format!("{}: no such file or directory", display(path)));
         }
     }
+    // A walk of `.` yields `./a.blade.php`; the same file named directly is `a.blade.php`.
+    let mut files: Vec<PathBuf> = files
+        .into_iter()
+        .map(|p| p.components().filter(|c| *c != Component::CurDir).collect())
+        .collect();
     files.sort();
     files.dedup();
     Ok(files)

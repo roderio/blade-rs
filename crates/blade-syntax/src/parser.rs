@@ -36,6 +36,9 @@ pub struct ParseError {
     pub range: TextRange,
 }
 
+/// How deep `@if`/`@foreach`/... blocks may nest before openers stop opening blocks.
+const MAX_BLOCK_DEPTH: usize = 256;
+
 /// Parses Blade source. Never fails: problems are reported in [`Parse::errors`].
 pub fn parse(text: &str) -> Parse {
     let tokens = lex(text);
@@ -52,6 +55,8 @@ pub fn parse(text: &str) -> Parse {
         errors: Vec::new(),
         stack: Vec::new(),
         custom: custom_conditionals(&names),
+        cut_off: Vec::new(),
+        too_deep: false,
     };
     p.builder.start_node(ROOT.into());
     while !p.at_end() {
@@ -78,6 +83,11 @@ struct Parser<'a> {
     stack: Vec<Frame>,
     /// Custom conditionals inferred for this file (see `blocks::custom_conditionals`).
     custom: HashSet<String>,
+    /// Blocks closed early by an enclosing tag, value or block. Their closer, when it
+    /// comes, isn't reported again: the "unclosed" error already covers the mistake.
+    cut_off: Vec<BlockKind>,
+    /// Set once blocks nest deeper than `MAX_BLOCK_DEPTH`.
+    too_deep: bool,
 }
 
 enum Frame {
@@ -112,6 +122,7 @@ impl Frame {
     }
 }
 
+#[derive(Clone)]
 enum BlockKind {
     Builtin(&'static BlockSpec),
     /// A `Blade::if` conditional named `X`: `@X` / `@unlessX`, `@elseX`, `@endX`.
@@ -339,7 +350,10 @@ impl Parser<'_> {
             let custom_closer = name
                 .strip_prefix("end")
                 .is_some_and(|x| self.custom.contains(x));
-            if is_builtin_closer(&name) || custom_closer {
+            let cut_off = self.cut_off.iter().position(|k| k.accepts_close(&name));
+            if let Some(i) = cut_off {
+                self.cut_off.remove(i);
+            } else if (is_builtin_closer(&name) || custom_closer) && !self.too_deep {
                 self.error(&format!("{text} without a matching opener"), range);
             }
         }
@@ -368,6 +382,27 @@ impl Parser<'_> {
     }
 
     fn open_block(&mut self, kind: BlockKind) {
+        // rowan frees nodes recursively, so a tree thousands of levels deep overflows the
+        // stack when it's dropped. Past the limit, openers become plain directives.
+        let depth = self
+            .stack
+            .iter()
+            .filter(|f| matches!(f, Frame::Block { .. }))
+            .count();
+        if depth >= MAX_BLOCK_DEPTH {
+            if !self.too_deep {
+                self.too_deep = true;
+                let range = self.current_range();
+                self.error(
+                    &format!(
+                        "blocks nested too deeply (more than {MAX_BLOCK_DEPTH} levels); deeper ones are not paired"
+                    ),
+                    range,
+                );
+            }
+            self.directive();
+            return;
+        }
         let frame = Frame::Block {
             kind,
             name: self.current_text().to_string(),
@@ -397,6 +432,7 @@ impl Parser<'_> {
                 self.builder.finish_node(); // BLOCK
                 let closer = kind.first_closer();
                 self.error(&format!("unclosed {name}: expected @{closer}"), range);
+                self.cut_off.push(kind);
             }
             Frame::Tag { name, range } => {
                 self.builder.finish_node(); // TAG or END_TAG

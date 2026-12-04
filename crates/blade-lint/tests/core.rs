@@ -72,3 +72,13 @@ fn rules_table_lists_ids_once() {
     unique.dedup();
     assert_eq!(unique.len(), ids.len(), "{ids:?}");
 }
+
+// Editors don't count a byte-order mark as a column.
+#[test]
+fn bom_is_not_a_column() {
+    let text = "\u{feff}{{ }}";
+    let found = lint(text, &Config::default());
+    let index = LineIndex::new(text);
+    assert_eq!(index.line_col(text, found[0].range.start()), (1, 1));
+    assert_eq!(index.line_text(text, 1), "{{ }}");
+}

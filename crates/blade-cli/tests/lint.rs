@@ -151,3 +151,35 @@ fn github_output() {
         "::error file=a.blade.php,line=1,col=1,endLine=1,endColumn=4,title=blade lint (syntax)::unclosed @if: expected @endif\n"
     );
 }
+
+#[test]
+fn file_named_twice_is_linted_once() {
+    let dir = tree(&[("a.blade.php", "@if($a)\n")]);
+    let (_, out, _) = lint(dir.path(), &[".", "a.blade.php"]);
+    assert!(out.contains("1 error in 1 file"), "{out}");
+}
+
+// Wide characters (CJK, emoji) take two terminal columns.
+#[test]
+fn carets_line_up_under_wide_characters() {
+    let dir = tree(&[("a.blade.php", "<p>漢字 {!! $h !!}</p>\n")]);
+    let (_, out, _) = lint(dir.path(), &[]);
+    assert!(out.contains("  |         ^^^^^^^^^^\n"), "{out:?}");
+}
+
+// `blade lint | head` closes the pipe early; that's not a failure to run.
+#[test]
+fn closed_stdout_is_not_an_error() {
+    use std::process::{Command as Std, Stdio};
+    let dir = tree(&[("a.blade.php", "@if($a)\n".repeat(2000).as_str())]);
+    let mut child = Std::new(assert_cmd::cargo::cargo_bin("blade"))
+        .current_dir(dir.path())
+        .args(["lint", "."])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let code = child.wait().unwrap().code();
+    assert_eq!(code, Some(1));
+}

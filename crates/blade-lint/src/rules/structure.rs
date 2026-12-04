@@ -115,11 +115,15 @@ pub(crate) fn content_outside_section(ctx: &Ctx, out: &mut Vec<Finding>) {
             TEXT => {
                 let token = c.as_token()?;
                 let text = token.text();
-                let trimmed = text.trim_start();
+                // A byte-order mark is invisible and Blade passes it through harmlessly.
+                let blank = |c: char| c.is_whitespace() || c == '\u{feff}';
+                let trimmed = text.trim_start_matches(blank);
                 (!trimmed.is_empty()).then(|| {
                     let start = token.text_range().start()
                         + TextSize::of(&text[..text.len() - trimmed.len()]);
-                    TextRange::new(start, token.text_range().end())
+                    // Stop at the end of the text, not the line break after it.
+                    let len = TextSize::of(trimmed.trim_end_matches(blank));
+                    TextRange::at(start, len)
                 })
             }
             _ => None,

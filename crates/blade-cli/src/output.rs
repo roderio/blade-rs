@@ -3,6 +3,7 @@
 use std::io::{self, Write};
 
 use blade_lint::{Diagnostic, LineIndex, Severity};
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 /// One linted file.
 pub struct Report {
@@ -33,27 +34,33 @@ pub fn human(reports: &[Report], out: &mut impl Write) -> io::Result<()> {
                 report.path, d.severity, d.rule, d.message
             )?;
             let source = index.line_text(text, line);
-            let carets = if end_line == line {
-                end_col.saturating_sub(col)
+            let before: String = source.chars().take(col as usize - 1).collect();
+            let marked: String = if end_line == line {
+                source
+                    .chars()
+                    .skip(col as usize - 1)
+                    .take(end_col.saturating_sub(col) as usize)
+                    .collect()
             } else {
-                (source.chars().count() as u32 + 1).saturating_sub(col)
-            }
-            .max(1);
+                source.chars().skip(col as usize - 1).collect()
+            };
+            // Terminals draw CJK and most emoji two columns wide.
+            let carets = UnicodeWidthStr::width(marked.as_str()).max(1);
             // Copy tabs so the carets line up however wide the terminal draws a tab.
-            let indent: String = source
+            let indent: String = before
                 .chars()
-                .take(col as usize - 1)
-                .map(|c| if c == '\t' { '\t' } else { ' ' })
+                .map(|c| {
+                    if c == '\t' {
+                        "\t".to_string()
+                    } else {
+                        " ".repeat(UnicodeWidthChar::width(c).unwrap_or(0))
+                    }
+                })
                 .collect();
             let width = line.to_string().len();
             writeln!(out, "{:width$} |", "")?;
             writeln!(out, "{line} | {source}")?;
-            writeln!(
-                out,
-                "{:width$} | {indent}{}",
-                "",
-                "^".repeat(carets as usize)
-            )?;
+            writeln!(out, "{:width$} | {indent}{}", "", "^".repeat(carets))?;
             writeln!(out)?;
         }
     }

@@ -96,8 +96,12 @@ fn lint(args: &LintArgs) -> ExitCode {
         Format::Json => output::json(&reports, &mut out),
         Format::Github => output::github(&reports, &mut out),
     };
-    if written.and_then(|()| out.flush()).is_err() {
-        return ExitCode::from(2);
+    if let Err(e) = written.and_then(|()| out.flush()) {
+        // `blade lint | head` closes the pipe early; the exit code still reports the
+        // lint result.
+        if e.kind() != std::io::ErrorKind::BrokenPipe {
+            return ExitCode::from(2);
+        }
     }
 
     let errors = reports

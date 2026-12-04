@@ -7,6 +7,7 @@ mod echo;
 mod forms;
 mod props;
 mod structure;
+mod suppression;
 mod syntax;
 
 use blade_syntax::{Parse, SyntaxKind, SyntaxNode, TextRange, TextSize};
@@ -167,6 +168,14 @@ pub(crate) static RULES: &[Rule] = &[
             summary: "Output outside @section in a view that @extends a layout",
         },
         check: structure::content_outside_section,
+    },
+    Rule {
+        info: RuleInfo {
+            id: "invalid-suppression",
+            default: Severity::Warning,
+            summary: "A blade-lint-ignore-next-line comment naming a rule that doesn't exist",
+        },
+        check: suppression::check,
     },
     Rule {
         info: RuleInfo {

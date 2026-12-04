@@ -22,7 +22,10 @@ impl LineIndex {
         let offset = usize::from(offset).min(text.len());
         let line = self.starts.partition_point(|&start| start <= offset);
         let start = self.starts[line - 1];
-        let col = text[start..offset].chars().count() + 1;
+        let before = &text[start..offset];
+        // A byte-order mark isn't a column, as far as editors are concerned.
+        let before = before.strip_prefix('\u{feff}').unwrap_or(before);
+        let col = before.chars().count() + 1;
         (line as u32, col as u32)
     }
 
@@ -32,6 +35,7 @@ impl LineIndex {
         let start = self.starts[i];
         let end = self.starts.get(i + 1).map_or(text.len(), |next| next - 1);
         let line = &text[start..end];
+        let line = line.strip_prefix('\u{feff}').unwrap_or(line);
         line.strip_suffix('\r').unwrap_or(line)
     }
 }

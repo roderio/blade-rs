@@ -2,6 +2,17 @@
 
 All notable changes to this project are listed here. Versions follow [Semantic Versioning](https://semver.org/); until 1.0, a minor version bump may break the API.
 
+## Unreleased
+
+### Fixed
+
+- Parser: templates nested thousands of blocks deep no longer crash; past 256 levels, deeper openers aren't paired and one error says so.
+- Parser: `<?php ?>` and escaped echoes (`@{{ }}`) inside unquoted attribute values and names are recognised; `<!-->` is an empty HTML comment; an unquoted value like `href=/x/` keeps its slash.
+- Parser: a block cut off by a tag's `>` is reported once, not again at its closer.
+- `blade lint`: a file named both directly and through `.` is linted once; carets line up under CJK text and emoji; a byte-order mark doesn't shift columns or count as content; `blade lint | head` no longer exits with 2.
+- `form-csrf` skips forms that post to an absolute URL (another site).
+- New rule `invalid-suppression` (warning): a `blade-lint-ignore-next-line` comment naming a rule that doesn't exist.
+
 ## 0.1.1
 
 Bug fixes for the Composer launcher, the playground and the docs. The parser and lint rules are unchanged from 0.1.0.

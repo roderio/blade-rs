@@ -10,6 +10,7 @@
 | [`forelse`](#forelse) | warning | `@if` + `@foreach` + `@else` that `@forelse` does in one block |
 | [`content-outside-section`](#content-outside-section) | warning | Output outside `@section` in a view that `@extends` a layout |
 | [`duplicate-props`](#duplicate-props) | warning | More than one `@props` in a component |
+| [`invalid-suppression`](#invalid-suppression) | warning | A `blade-lint-ignore-next-line` comment naming a rule that doesn't exist |
 
 Errors make `blade lint` exit with status 1. Warnings are printed but don't fail the run.
 
@@ -61,7 +62,7 @@ Turning this rule off is possible but rarely what you want. If your project rede
 
 ## `empty-echo`
 
-**Error.** An echo with nothing in it. Blade compiles `{{ }}` to `e( )`, which throws at runtime, and prints `{{}}` as literal text.
+**Error.** An echo with nothing in it. Blade compiles `{{ }}` to `e()`, which throws at runtime, and prints `{{}}` as literal text.
 
 ```blade
 {{-- bad --}}
@@ -168,7 +169,7 @@ It only fires when the `@if` checks that the same collection isn't empty in a wa
 @endsection
 ```
 
-Whitespace, Blade comments, directives and blocks like `@push` or `@php` are fine outside sections. Only the first stray output in each file is reported.
+Only output at the top level of the file is checked: text, echoes, tags and HTML comments. Whitespace, Blade comments, `@push` and `@php` blocks are fine there. Directives such as a top-level `@include`, or output inside a top-level `@if`, also end up before the layout but aren't checked. Only the first stray output in each file is reported.
 
 ## `duplicate-props`
 
@@ -182,3 +183,43 @@ Whitespace, Blade comments, directives and blocks like `@push` or `@php` are fin
 {{-- good --}}
 @props(['type' => 'info', 'dismissible' => false])
 ```
+
+## `invalid-suppression`
+
+**Warning.** A suppression comment that names a rule that doesn't exist, usually a typo. Without this, the comment would silently suppress nothing.
+
+```blade
+{{-- bad: "raw-ech" isn't a rule, so the warning below still shows --}}
+{{-- blade-lint-ignore-next-line raw-ech --}}
+{!! $trustedHtml !!}
+
+{{-- good --}}
+{{-- blade-lint-ignore-next-line raw-echo --}}
+{!! $trustedHtml !!}
+```
+
+## Output formats
+
+`--format human` (the default) prints each problem with the source line and carets, then a summary. `--format github` prints [workflow commands](https://docs.github.com/actions/reference/workflow-commands-for-github-actions) that show as annotations on a pull request.
+
+`--format json` prints one object:
+
+```json
+{
+  "diagnostics": [
+    {
+      "path": "resources/views/a.blade.php",
+      "rule": "syntax",
+      "severity": "error",
+      "message": "unclosed @if: expected @endif",
+      "line": 1,
+      "column": 1,
+      "end_line": 1,
+      "end_column": 4
+    }
+  ],
+  "summary": { "files": 1, "errors": 1, "warnings": 0 }
+}
+```
+
+Lines and columns start at 1 and count characters. `end_column` is exclusive: the problem covers columns 1 to 3 above.

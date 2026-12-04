@@ -131,3 +131,28 @@ fn tag_opened_inside_an_unfinished_tag() {
     assert_eq!(errors("<a <b>"), ["unclosed tag <a>: expected >"]);
     assert_eq!(count("<a <b>", SyntaxKind::TAG), 2);
 }
+
+// One mistake, one error: the tag's `>` already reports the unclosed @if.
+#[test]
+fn block_cut_off_by_a_tag_is_reported_once() {
+    assert_eq!(
+        errors("<div @if($a) class=\"x\">hi</div>@endif"),
+        ["unclosed @if: expected @endif"]
+    );
+}
+
+// A quoted value with no attribute name before it, as in `{{ $name }}="x"`.
+#[test]
+fn value_without_attribute_name() {
+    let t = r#"<input {{ $name }}="x">"#;
+    assert!(errors(t).is_empty(), "{:?}", errors(t));
+    assert_eq!(
+        tree(t),
+        r#"(ROOT (TAG "<" "input" " " (ECHO "{{" " $name " "}}") "=" (ATTR_VALUE "\"" "x" "\"") ">"))"#
+    );
+}
+
+#[test]
+fn stray_closer_inside_a_tag() {
+    assert_eq!(errors("<div @endif>"), ["@endif without a matching opener"]);
+}
