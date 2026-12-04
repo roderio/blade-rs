@@ -2,14 +2,15 @@
 
 All notable changes to this project are listed here. Versions follow [Semantic Versioning](https://semver.org/); until 1.0, a minor version bump may break the API.
 
-## Unreleased
+## 0.2.0
+
+The formatter, plus parser and linter fixes.
 
 ### Added
 
-- `blade fmt`: a formatter that doesn't change what a template renders. It indents Blade blocks and HTML elements together, trims trailing whitespace and blank-line runs, normalizes echo and control-directive spacing, and wraps long tags one attribute per line. Whitespace-sensitive content is left byte for byte, and every result is checked against the original before it's written. `--check` for CI, `--stdin` for editors, `[fmt]` in `blade.toml`.
+- `blade fmt`: a formatter built not to change what a template renders. It indents Blade blocks and HTML elements together, trims trailing whitespace and blank-line runs, normalizes echo and control-directive spacing, and wraps long tags one attribute per line. Whitespace-sensitive content is left byte for byte, Markdown mail and templates without HTML tags keep their layout, and every result is checked against the original before it's written. `--check` for CI, `--stdin` for editors, `[fmt]` in `blade.toml`.
 - The `blade-fmt` crate.
 - The playground's Formatted tab.
-- `blade fmt` leaves the layout of Markdown mail and templates without HTML tags alone, respects the newline PHP drops after a directive or component tag, and counts skipped files in its summary.
 
 ### Fixed
 

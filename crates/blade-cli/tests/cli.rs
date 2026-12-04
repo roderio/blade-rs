@@ -7,5 +7,5 @@ fn version_flag_prints_name_and_version() {
         .arg("--version")
         .assert()
         .success()
-        .stdout("blade 0.1.1\n");
+        .stdout("blade 0.2.0\n");
 }

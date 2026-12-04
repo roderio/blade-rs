@@ -16,8 +16,8 @@ name = "blade"
 path = "src/main.rs"
 
 [dependencies]
-blade-fmt = { path = "../blade-fmt", version = "0.1.1" }
-blade-lint = { path = "../blade-lint", version = "0.1.1" }
+blade-fmt = { path = "../blade-fmt", version = "0.2.0" }
+blade-lint = { path = "../blade-lint", version = "0.2.0" }
 clap = { version = "4", features = ["derive"] }
 # 0.4.30 uses let-chains (Rust 1.88) without declaring a rust-version; MSRV is 1.85.
 ignore = ">=0.4.23, <0.4.30"
