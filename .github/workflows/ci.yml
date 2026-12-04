@@ -80,3 +80,18 @@ jobs:
       - run: cargo build -p blade-cli
       - run: composer validate --strict
       - run: php php/tests/run.php
+
+  render:
+    name: formatter render check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          tools: composer
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -p blade-cli
+      - run: composer install --no-interaction --working-dir tests/render
+      - run: php tests/render/render.php target/debug/blade

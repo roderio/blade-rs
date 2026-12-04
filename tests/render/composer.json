@@ -1,0 +1,16 @@
+{
+    "name": "blade-rs/render-check",
+    "description": "Renders the formatter fixtures with Laravel's Blade engine before and after formatting.",
+    "type": "project",
+    "license": ["MIT", "Apache-2.0"],
+    "require": {
+        "php": ">=8.2",
+        "illuminate/view": "^12.0",
+        "illuminate/events": "^12.0",
+        "illuminate/filesystem": "^12.0",
+        "illuminate/container": "^12.0"
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

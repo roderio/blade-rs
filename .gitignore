@@ -7,3 +7,4 @@
 /fuzz/artifacts
 /playground/pkg
 /.cache
+/tests/render/vendor
